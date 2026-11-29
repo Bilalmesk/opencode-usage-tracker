@@ -2676,6 +2676,7 @@ function buildData() {
     topSessions7d,
     sync: {
       configured: Boolean(CONSOLE.cookie),
+      goEnabled: Boolean(CONSOLE.trackGo),
       lastSyncAt: consoleData.lastSyncAt ? new Date(consoleData.lastSyncAt).toISOString() : null,
       error: consoleData.lastError || null,
       goError: consoleData.goError || null,

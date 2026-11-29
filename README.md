@@ -104,28 +104,34 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
   `retry: 3000`, plus a comment heartbeat every 15 seconds. The client opens
   `EventSource` as the primary path. If it fails, it closes the stream, shows
   **Reconnecting**, retries after 5 seconds, and the normal `/api/usage`
-  polling remains as a fallback. A hidden tab pauses reconnects until visible.
+  polling remains as a fallback. A watchdog also drops an open-but-silent
+  stream after three missed refresh intervals; a hidden tab pauses reconnects
+  until visible.
 - **Pulse:** 60 aligned one-minute buckets (`live.minutes`) with requests,
   tokens, cost, and free refusals; 1m/5m/15m/1h rates.
-- **Ticker:** the last 50 successful requests in the last 24h. Metadata only:
-  time, plan, model, tokens, reported cost, and a session label. Session names
-  are hidden by default (`Hide session names`); the preference is local.
+- **Ticker:** the last 50 successful requests in the last 24h, with UTC times.
+  Metadata only: time, plan, model, tokens, reported cost, and a session label.
+  Session names are hidden by default (`Hide session names`); the preference is
+  local.
 - **Heatmap:** 7 UTC days × 24 hours, plus busiest day, peak hour, and 7-day
   tokens. Top sessions are ranked by reported cost, then tokens, and obey the
   same privacy toggle.
 - **Alerts:** evaluated in the browser on every snapshot. Rules: free boundary
-  (inferred 512; warn 80%, critical 95%; a current free refusal is critical),
+  (inferred limit; warn 80%, critical 95%; a current free refusal is critical),
   Go 5h/week/month meters (warn 80%, critical 95%), Console/Go sync error
-  (critical), and usage spike vs the 7-day average (2× default). Alerts dedupe
-  for 30 minutes unless severity rises. A polite live region announces new
-  alerts; the bell shows unread counts and opens the notification center.
-  `Open` jumps to the relevant view (`Free tier` opens Quota Lab).
+  (critical), and usage spike vs the 7-day request or cost average. The spike
+  rule is evaluated directly against its configured threshold, with no hidden
+  minimum-ratio gate. Alerts dedupe for 30 minutes unless severity rises; this
+  cooldown survives **Clear**. A polite live region announces new alerts; the
+  bell shows unread counts and opens the notification center. `Open` jumps to
+  the relevant view (`Free tier` opens Quota Lab).
 - **Browser notifications:** opt-in from the notification panel. Permission is
   requested only on that click, never on load, and notifications only fire
   while the page is open.
-- **Storage:** `oc-live-rules`, `oc-live-alerts`, `oc-live-read`,
-  `oc-live-notify`, and `oc-live-hide-sessions` in `localStorage`. No alert
-  state is written to the server, OpenCode's database, or any file.
+- **Storage:** `oc-live-rules`, `oc-live-alerts`, `oc-live-cooldowns`,
+  `oc-live-read`, `oc-live-notify`, and `oc-live-hide-sessions` in
+  `localStorage`. No alert state is written to the server, OpenCode's database,
+  or any file.
 - **Privacy:** the live feed carries no prompts, message text, tool payloads,
   files, cookies, or tokens. Session titles are local-only and hidden by
   default. SSE is local HTTP; there are no new outbound calls.
@@ -141,7 +147,7 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
 | `activeSessions` | unique sessions with a request in the last 15 minutes |
 | `heatmap[]` | 7 `{ day, hours: 24 × { hour, requests, tokens, costUsd } }` |
 | `topSessions7d[]` | top 10 `{ id, title, requests, tokens, costUsd, lastAt, model, modelLabel }` |
-| `sync` | `{ configured, lastSyncAt, error, goError, lastItemCount }` |
+| `sync` | `{ configured, goEnabled, lastSyncAt, error, goError, lastItemCount }` |
 | `alertInputs` | free server count/inferred limit/headroom/ETA, Go meters, spike, sync errors |
 
 Free quota fields in alerts remain **inferences**, never an official remaining
@@ -877,10 +883,13 @@ npm run check   # syntax checks only
 
 The suite creates a temporary synthetic SQLite database (`test-support/fixture.mjs`)
 with free, Go, and external-provider rows plus a free 429, starts the server on
-an ephemeral port, and verifies the API, all three CSVs, the V2 shell/dashboard,
-the widget, and that no credential fields leak. It never reads your real
-database, config, or `.console-sync.json`. `public/v2.js` and the inline page
-scripts are syntax-checked independently.
+an ephemeral port, and verifies the API, all three CSVs, the v3
+dashboard/Live shell, the widget, and that no credential fields leak. It never
+reads your real database, config, or `.console-sync.json`. The pure alert
+engine (`public/live-rules.js`) is tested directly for cooldowns, severity
+escalation, unconfigured sync errors, sub-2× spikes, cost spikes, and disabled
+rules. `public/v2.js`, `public/live-rules.js`, and the inline page scripts are
+syntax-checked independently.
 
 CI (`.github/workflows/ci.yml`) runs the same tests on every push to `main` and
 every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -892,9 +901,10 @@ opencode-usage-tracker/
 ├── server.mjs              # read-only SQLite reader + HTTP server + Console sync
 ├── public/index.html       # dashboard shell + views
 ├── public/v2.js            # sidebar, palette, theme, overview + Live SSE/alerts
+├── public/live-rules.js    # pure alert evaluation shared with the tests
 ├── public/palette.js       # stable per-provider colors
 ├── public/compact.html     # widget
-├── test/                   # smoke + syntax tests
+├── test/                   # smoke, alert-rule, and syntax tests
 ├── test-support/           # synthetic SQLite fixture
 ├── .github/workflows/ci.yml
 ├── CONTRIBUTING.md

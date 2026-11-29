@@ -1,0 +1,187 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const sandbox = {};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(root, "public/live-rules.js"), "utf8"), sandbox);
+
+const { evaluateLiveRules, RULE_DEFAULTS } = sandbox.ocLiveRules;
+const MINUTE = 60_000;
+const format = {
+  int: (value) => String(Math.round(Number(value) || 0)),
+  usd: (value) => `$${(Number(value) || 0).toFixed(2)}`,
+  pct: (value) => `${(Number(value) || 0).toFixed(1)}%`,
+  duration: (ms) => `${Math.round((Number(ms) || 0) / MINUTE)}m`,
+};
+
+function rules() {
+  return JSON.parse(JSON.stringify(RULE_DEFAULTS));
+}
+
+function baseData() {
+  return {
+    meta: { status: "active" },
+    live: {
+      alertInputs: {
+        freeServerRequests: 100,
+        freeInferredLimit: 512,
+        freeHeadroom: 412,
+        freeEtaMs: null,
+        freeResetAt: null,
+        goMeters: {},
+        syncError: null,
+        goError: null,
+      },
+      sync: {
+        configured: true,
+        goEnabled: true,
+        error: null,
+        goError: null,
+      },
+    },
+    insights: {
+      spike: {
+        today: { requests: 10, costUsd: 0 },
+        previous7dAverage: { requests: 10, costUsd: 0 },
+        requestRatio: 1,
+        costRatio: 1,
+      },
+    },
+  };
+}
+
+function evaluate(data, ruleSet = rules(), cooldowns = {}, now = 1_000_000) {
+  return evaluateLiveRules({ data, rules: ruleSet, cooldowns, now, format });
+}
+
+test("free boundary warn fires and names the inference", () => {
+  const data = baseData();
+  data.live.alertInputs.freeServerRequests = 420;
+  data.live.alertInputs.freeHeadroom = 92;
+  const result = evaluate(data);
+  assert.equal(result.changed, true);
+  assert.equal(result.alerts.length, 1);
+  assert.equal(result.alerts[0].rule, "free");
+  assert.equal(result.alerts[0].severity, "warn");
+  assert.match(result.alerts[0].body, /420 of the inferred 512/);
+  assert.match(result.alerts[0].body, /not an official quota/);
+});
+
+test("same severity inside the cooldown is suppressed", () => {
+  const data = baseData();
+  data.live.alertInputs.freeServerRequests = 420;
+  const first = evaluate(data);
+  const second = evaluate(data, rules(), first.cooldowns, 1_000_000 + MINUTE);
+  assert.equal(second.alerts.length, 0);
+  assert.equal(second.changed, false);
+});
+
+test("a severity increase breaks the cooldown", () => {
+  const data = baseData();
+  data.live.alertInputs.freeServerRequests = 420;
+  const first = evaluate(data);
+  data.live.alertInputs.freeServerRequests = 500;
+  const second = evaluate(data, rules(), first.cooldowns, 1_000_000 + MINUTE);
+  assert.equal(second.alerts.length, 1);
+  assert.equal(second.alerts[0].severity, "critical");
+});
+
+test("the cooldown expires after 30 minutes", () => {
+  const data = baseData();
+  data.live.alertInputs.freeServerRequests = 420;
+  const first = evaluate(data);
+  const later = evaluate(data, rules(), first.cooldowns, 1_000_000 + 31 * MINUTE);
+  assert.equal(later.alerts.length, 1);
+  assert.equal(later.alerts[0].severity, "warn");
+});
+
+test("a local refusal with no server count does not claim zero server requests", () => {
+  const data = baseData();
+  data.meta.status = "limited";
+  data.live.alertInputs.freeServerRequests = 0;
+  const result = evaluate(data);
+  assert.equal(result.alerts.length, 1);
+  assert.match(result.alerts[0].body, /refused locally/);
+  assert.doesNotMatch(result.alerts[0].body, /server observed 0/);
+});
+
+test("Go meters warn, go critical, and respect disabled rules", () => {
+  const data = baseData();
+  data.live.alertInputs.goMeters = {
+    fiveHour: { percent: 96, usedUsd: 4.8, limitUsd: 5, resetsAt: null },
+    month: { percent: 82, usedUsd: 24.6, limitUsd: 30, resetsAt: null },
+  };
+  const result = evaluate(data);
+  const byRule = Object.fromEntries(result.alerts.map((alert) => [alert.rule, alert]));
+  assert.equal(byRule.go5h.severity, "critical");
+  assert.equal(byRule.goMonth.severity, "warn");
+  assert.equal(byRule.go5h.body.includes("$4.80 of $5.00"), true);
+
+  const ruleSet = rules();
+  ruleSet.goMonth.enabled = false;
+  const disabled = evaluate(data, ruleSet);
+  assert.equal(disabled.alerts.some((alert) => alert.rule === "goMonth"), false);
+});
+
+test("sync errors are skipped when Console is unconfigured", () => {
+  const data = baseData();
+  data.live.sync.configured = false;
+  data.live.sync.error = "Console export refused the session cookie.";
+  const result = evaluate(data);
+  assert.equal(result.alerts.length, 0);
+});
+
+test("sync errors are deduplicated and Go errors respect goEnabled", () => {
+  const data = baseData();
+  data.live.sync.error = "Console organization id missing.";
+  data.live.sync.goError = "Console organization id missing.";
+  const result = evaluate(data);
+  assert.equal(result.alerts.length, 1);
+  assert.equal(result.alerts[0].body, "Console organization id missing.");
+
+  data.live.sync.error = null;
+  data.live.sync.goEnabled = false;
+  const goOff = evaluate(data, rules(), result.cooldowns, 1_000_000 + MINUTE);
+  assert.equal(goOff.alerts.length, 0);
+});
+
+test("spike thresholds below 2x and cost-only spikes are evaluated", () => {
+  const data = baseData();
+  const ruleSet = rules();
+  ruleSet.spike.warn = 1.5;
+  data.insights.spike.requestRatio = 1.6;
+  data.insights.spike.today.requests = 16;
+  data.insights.spike.previous7dAverage.requests = 10;
+  const requestSpike = evaluate(data, ruleSet);
+  assert.equal(requestSpike.alerts.length, 1);
+  assert.equal(requestSpike.alerts[0].title, "Usage spike detected");
+
+  data.insights.spike.requestRatio = 1.2;
+  data.insights.spike.costRatio = 1.7;
+  data.insights.spike.today.costUsd = 1.7;
+  data.insights.spike.previous7dAverage.costUsd = 1;
+  const costSpike = evaluate(data, ruleSet);
+  assert.equal(costSpike.alerts.length, 1);
+  assert.equal(costSpike.alerts[0].title, "Cost spike detected");
+  assert.match(costSpike.alerts[0].body, /\$1.70/);
+});
+
+test("missing live data returns no alerts and keeps cooldown memory", () => {
+  const cooldowns = { free: { at: 1_000_000, rank: 1 } };
+  const result = evaluateLiveRules({
+    data: {},
+    rules: rules(),
+    cooldowns,
+    now: 1_000_000,
+    format,
+  });
+  assert.equal(result.alerts.length, 0);
+  assert.equal(result.changed, false);
+  assert.equal(result.cooldowns.free.at, cooldowns.free.at);
+  assert.equal(result.cooldowns.free.rank, 1);
+});

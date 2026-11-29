@@ -44,15 +44,18 @@ PORT=4400 OPENCODE_DB=/path/to/opencode.db node server.mjs
 npm test
 ```
 
-The suite has two parts:
+The suite has three parts:
 
-- `test/syntax.test.mjs` — `node --check` for the server and compiles both
-  inline page scripts.
+- `test/syntax.test.mjs` — `node --check` for the server and browser scripts,
+  and compiles both inline page scripts.
 - `test/smoke.test.mjs` — builds a temporary synthetic SQLite database
   (`test-support/fixture.mjs`), starts the server on an ephemeral port, and verifies
   the free/Go/external-provider API, live snapshot fields, the SSE `usage`
   event, CSVs, dashboard structure, widget, and that no credential fields
   leak.
+- `test/live-rules.test.mjs` — loads `public/live-rules.js` in a VM and tests
+  cooldowns, severity escalation, unconfigured sync errors, disabled rules,
+  sub-2× spikes, cost spikes, and empty snapshots.
 
 Useful env vars for tests:
 
@@ -72,7 +75,8 @@ one.
 | ---- | ------- |
 | `server.mjs` | SQLite reader, classification, free/Go/all aggregation, Console sync, HTTP API |
 | `public/index.html` | V2 shell, view markup, CSS, and client render functions |
-| `public/v2.js` | Sidebar views, command palette, theme, overview charts, Live SSE stream, alerts |
+| `public/v2.js` | Sidebar views, command palette, theme, overview charts, Live SSE stream, alert UI |
+| `public/live-rules.js` | Pure alert evaluation (no DOM/storage/timers), shared with tests |
 | `public/palette.js` | Stable per-provider colors shared by charts and widget |
 | `public/compact.html` | Compact widget |
 | `test-support/fixture.mjs` | Synthetic OpenCode database |
@@ -110,12 +114,17 @@ clearly labelled source.
   `renderLiveTicker()`. The detail views reuse the long-standing IDs and
   renderers in the inline script.
 - `/api/events` is the SSE source for Live. Keep polling as a fallback:
-  `window.ocSseConnected` must be false on stream errors, and the polling
-  loop must skip only while a stream is healthy.
+  `window.ocSseConnected` must be false on stream errors or a silent stream
+  watchdog timeout, and the polling loop must skip only while a stream is
+  healthy.
 - Alert rules and notifications are client-side. Do not add server mutation
   endpoints or persisted alert state. Keep prompt text, tool payloads, files,
   and credentials out of the ticker, heatmap, alerts, and browser
   notifications. Session names stay hidden by default.
+- Put rule decisions in `public/live-rules.js`; keep DOM, `localStorage`, and
+  notification delivery in `public/v2.js`. A rule change needs a matching
+  `test/live-rules.test.mjs` case. Keep the spike rule driven by the configured
+  threshold rather than the server's `spikeActive` convenience flag.
 - Charts and heatmaps need a text summary or a semantic table alternative.
   New controls need an accessible name and a visible focus state.
 - Keep keyboard access working: `Ctrl/Cmd+K` opens the palette, `Escape`

@@ -33,6 +33,7 @@
       hideSessions: true,
       rules: null,
       alerts: [],
+      cooldowns: {},
       readAt: 0,
       notify: false,
       alertSignature: "",
@@ -457,7 +458,9 @@
     }
     liveStream.source = source;
     source.addEventListener("open", () => {
-      if (liveStream.source === source) setStreamState("live");
+      if (liveStream.source !== source) return;
+      window.ocSseLastEventAt = Date.now();
+      setStreamState("live");
     });
     source.addEventListener("usage", (event) => {
       if (liveStream.source !== source) return;
@@ -477,11 +480,32 @@
     });
   }
 
+  function checkLiveStream() {
+    if (!window.ocSseConnected) return;
+    const last = Number(window.ocSseLastEventAt) || 0;
+    const refreshMs = Math.max(
+      2000,
+      (state.data && state.data.meta && state.data.meta.refreshMs) || 5000,
+    );
+    if (last && Date.now() - last <= Math.max(15_000, refreshMs * 3)) return;
+    // An open EventSource can still go silent. Drop it and let polling carry
+    // the page until the reconnect timer succeeds.
+    if (liveStream.source) {
+      liveStream.source.close();
+      liveStream.source = null;
+    }
+    setStreamState("fallback");
+    scheduleReconnect();
+    const reload = window.ocLoad || window.load;
+    if (reload) reload(false);
+  }
+
   function initLiveStream() {
     window.ocSseConnected = false;
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && !liveStream.source) connectLiveStream();
     });
+    setInterval(checkLiveStream, 2000);
     // Give the initial /api/usage fetch a moment to paint; the stream then
     // takes over and polling stops while it is healthy.
     setTimeout(connectLiveStream, 800);
@@ -1158,6 +1182,7 @@
     for (const [label, className] of columns) {
       const th = node("th", className, label);
       th.scope = "col";
+      if (label === "Time") th.title = "UTC";
       headRow.append(th);
     }
     thead.append(headRow);
@@ -1165,7 +1190,11 @@
     for (const row of rows) {
       const tr = node("tr");
       if (cutoff != null && row.t > cutoff) tr.classList.add("new");
-      const time = node("td", "t", new Date(row.t).toLocaleTimeString([], { hour12: false }));
+      const time = node(
+        "td",
+        "t",
+        new Date(row.t).toLocaleTimeString([], { hour12: false, timeZone: "UTC" }),
+      );
       const planCell = node("td");
       const plan = node("div", "plan");
       const dot = node("span", "dot");
@@ -1191,9 +1220,36 @@
     setText(
       "liveTickerSub",
       hide
-        ? `Metadata only · ${fmtInt(rows.length)} recent requests · session names hidden.`
-        : `Metadata only · ${fmtInt(rows.length)} recent requests · session names visible locally.`,
+        ? `Metadata only · ${fmtInt(rows.length)} recent requests · times UTC · session names hidden.`
+        : `Metadata only · ${fmtInt(rows.length)} recent requests · times UTC · session names visible locally.`,
     );
+  }
+
+  function renderLiveWaiting() {
+    for (const id of [
+      "liveReqMin",
+      "liveTokMin",
+      "liveCostHour",
+      "liveActive",
+      "liveFiveMinReq",
+      "liveFiveMinTok",
+      "liveRefusals1h",
+      "liveLastModel",
+      "liveHeatmapTotal",
+    ]) {
+      setText(id, "–");
+    }
+    setText("liveReqMinSub", "live snapshot unavailable");
+    const waiting = (id, text) => {
+      const wrap = $(id);
+      if (!wrap) return;
+      wrap.textContent = "";
+      wrap.append(node("div", "v2-live-empty", text));
+    };
+    waiting("livePulseChart", "Waiting for the live snapshot…");
+    waiting("liveHeatmap", "Waiting for the live snapshot…");
+    waiting("liveTopSessions", "Waiting for the live snapshot…");
+    waiting("liveTicker", "Waiting for the live snapshot…");
   }
 
   function renderLive(data) {
@@ -1201,22 +1257,11 @@
     const section = $("liveSection");
     if (!section) return;
     if (!live) {
-      for (const id of [
-        "liveReqMin",
-        "liveTokMin",
-        "liveCostHour",
-        "liveActive",
-        "liveFiveMinReq",
-        "liveFiveMinTok",
-        "liveRefusals1h",
-        "liveLastModel",
-      ]) {
-        setText(id, "–");
-      }
-      setText("liveReqMinSub", "live snapshot unavailable");
+      renderLiveWaiting();
       return;
     }
-    state.live.lastPayloadAt = Date.now();
+    const generatedAt = Date.parse(live.generatedAt);
+    state.live.lastPayloadAt = Number.isFinite(generatedAt) ? generatedAt : Date.now();
     state.live.syncAt = live.sync && live.sync.lastSyncAt ? Date.parse(live.sync.lastSyncAt) : 0;
     state.live.syncConfigured = Boolean(live.sync && live.sync.configured);
     const rates = live.rates || {};
@@ -1244,6 +1289,11 @@
     setText("liveRefusals1h", fmtInt(hour.refusals || 0));
     const last = (live.recentRequests || [])[live.recentRequests.length - 1];
     setText("liveLastModel", last ? last.modelLabel || last.model || "–" : "–");
+    const inputs = live.alertInputs || {};
+    setText(
+      "ruleFreeLimitNote",
+      `Inferred ${fmtInt(Number(inputs.freeInferredLimit) || 512)} · critical at 95%`,
+    );
     const navCount = $("v2LiveCount");
     if (navCount) navCount.textContent = fmtCompact(one.requests);
 
@@ -1270,6 +1320,18 @@
         const seconds = Math.max(0, Math.round((Date.now() - state.live.lastPayloadAt) / 1000));
         age.textContent = seconds < 2 ? "just now" : `${seconds}s ago`;
         age.style.color = seconds > 20 ? "var(--v2-amber)" : "";
+      }
+    }
+    const event = $("liveEventAge");
+    if (event) {
+      if (!window.ocSseConnected) {
+        event.textContent = "polling";
+      } else if (window.ocSseLastEventAt) {
+        const seconds = Math.max(0, Math.round((Date.now() - window.ocSseLastEventAt) / 1000));
+        event.textContent = seconds < 2 ? "just now" : `${seconds}s ago`;
+        event.style.color = seconds > 20 ? "var(--v2-amber)" : "";
+      } else {
+        event.textContent = "–";
       }
     }
     const sync = $("liveSyncAge");
@@ -1303,17 +1365,7 @@
 
   /* ---------------- Live alerts ---------------- */
 
-  const ALERT_COOLDOWN_MS = 30 * 60_000;
   const ALERT_MAX = 50;
-  const SEVERITY_RANK = { info: 0, warn: 1, critical: 2 };
-  const LIVE_RULE_DEFAULTS = {
-    free: { enabled: true, warn: 80 },
-    go5h: { enabled: true, warn: 80 },
-    goWeek: { enabled: true, warn: 80 },
-    goMonth: { enabled: true, warn: 80 },
-    sync: { enabled: true },
-    spike: { enabled: true, warn: 2 },
-  };
   const LIVE_RULE_INPUTS = {
     free: { toggle: "ruleFree", warn: "ruleFreeWarn" },
     go5h: { toggle: "ruleGo5h", warn: "ruleGo5hWarn" },
@@ -1331,13 +1383,15 @@
       saved = {};
     }
     if (!saved || typeof saved !== "object") saved = {};
+    const defaults = (window.ocLiveRules && window.ocLiveRules.RULE_DEFAULTS) || {};
     const rules = {};
-    for (const [id, def] of Object.entries(LIVE_RULE_DEFAULTS)) {
+    for (const [id, def] of Object.entries(defaults)) {
       const raw = saved[id] && typeof saved[id] === "object" ? saved[id] : {};
       rules[id] = { ...def };
       if (typeof raw.enabled === "boolean") rules[id].enabled = raw.enabled;
       if (def.warn != null && Number.isFinite(Number(raw.warn)) && Number(raw.warn) > 0) {
-        rules[id].warn = Number(raw.warn);
+        const maxWarn = id === "spike" ? 20 : 95;
+        rules[id].warn = Math.min(maxWarn, Math.max(id === "spike" ? 1.1 : 1, Number(raw.warn)));
       }
     }
     return rules;
@@ -1363,6 +1417,44 @@
 
   function saveLiveAlerts() {
     writeLocal("oc-live-alerts", JSON.stringify(state.live.alerts.slice(0, ALERT_MAX)));
+  }
+
+  function loadLiveCooldowns() {
+    try {
+      const raw = JSON.parse(readLocal("oc-live-cooldowns", "{}"));
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const out = {};
+        for (const [rule, entry] of Object.entries(raw)) {
+          if (entry && Number.isFinite(Number(entry.at))) {
+            out[rule] = {
+              at: Number(entry.at),
+              rank: Number.isFinite(Number(entry.rank)) ? Number(entry.rank) : 0,
+            };
+          }
+        }
+        return out;
+      }
+    } catch {
+      /* corrupt storage */
+    }
+    return null;
+  }
+
+  function seedLiveCooldowns(alerts) {
+    const ranks = (window.ocLiveRules && window.ocLiveRules.SEVERITY_RANK) || {};
+    const out = {};
+    for (const alert of alerts) {
+      const at = Number(alert.at);
+      if (!Number.isFinite(at)) continue;
+      if (!out[alert.rule] || at > out[alert.rule].at) {
+        out[alert.rule] = { at, rank: ranks[alert.severity] || 0 };
+      }
+    }
+    return out;
+  }
+
+  function saveLiveCooldowns() {
+    writeLocal("oc-live-cooldowns", JSON.stringify(state.live.cooldowns || {}));
   }
 
   function liveUnreadCount() {
@@ -1427,6 +1519,7 @@
     if (!rules) return;
     for (const [id, inputs] of Object.entries(LIVE_RULE_INPUTS)) {
       const rule = rules[id];
+      if (!rule) continue;
       const toggle = $(inputs.toggle);
       const warn = inputs.warn ? $(inputs.warn) : null;
       if (toggle) toggle.checked = rule.enabled;
@@ -1437,32 +1530,11 @@
     }
     const pill = $("liveRuleState");
     if (pill) {
-      const total = Object.keys(LIVE_RULE_DEFAULTS).length;
+      const defaults = (window.ocLiveRules && window.ocLiveRules.RULE_DEFAULTS) || {};
+      const total = Object.keys(defaults).length;
       const armed = Object.values(rules).filter((rule) => rule.enabled).length;
       pill.textContent = armed === 0 ? "Paused" : armed === total ? "Armed" : `Armed · ${armed}/${total}`;
     }
-  }
-
-  function fireLiveAlert(fresh, rule, severity, title, body, action) {
-    const now = Date.now();
-    const previous = state.live.alerts.find((alert) => alert.rule === rule);
-    if (previous) {
-      const rank = SEVERITY_RANK[severity] || 0;
-      const previousRank = SEVERITY_RANK[previous.severity] || 0;
-      if (now - Number(previous.at) < ALERT_COOLDOWN_MS && rank <= previousRank) return;
-    }
-    const alert = {
-      id: `${rule}-${now}`,
-      rule,
-      severity,
-      title,
-      body,
-      at: now,
-      view: (action && action.view) || "live",
-      scroll: (action && action.scroll) || null,
-    };
-    state.live.alerts.unshift(alert);
-    fresh.push(alert);
   }
 
   function announceLiveAlerts(fresh) {
@@ -1492,132 +1564,23 @@
 
   function evaluateLiveAlerts(data) {
     const rules = state.live.rules;
-    const live = data && data.live;
-    if (!rules || !live) return;
-    const inputs = live.alertInputs || {};
-    const fresh = [];
-    const now = Date.now();
-
-    if (rules.free.enabled) {
-      const limit = Number(inputs.freeInferredLimit) || 512;
-      const used = Math.max(0, Number(inputs.freeServerRequests) || 0);
-      const headroom = Math.max(0, Number(inputs.freeHeadroom) || 0);
-      const percent = limit > 0 ? (used / limit) * 100 : 0;
-      const eta = Number(inputs.freeEtaMs);
-      const etaText = Number.isFinite(eta) && eta > 0 ? ` Projected to hit the boundary in ${fmtDuration(eta)}.` : "";
-      const resetAt = inputs.freeResetAt ? Date.parse(inputs.freeResetAt) : NaN;
-      const resetText = Number.isFinite(resetAt) ? ` Resets in ${fmtDuration(resetAt - now)}.` : "";
-      if (data.meta && data.meta.status === "limited") {
-        const source =
-          used > 0
-            ? `The server observed ${fmtInt(used)} free requests in the current 24h window.`
-            : "A free-model request was refused locally.";
-        fireLiveAlert(
-          fresh,
-          "free",
-          "critical",
-          "Free tier is refused",
-          `${source} Other plans are unaffected.${resetText}${etaText}`,
-          { view: "free", scroll: "quotaLabPanel" },
-        );
-      } else if (percent >= 95) {
-        fireLiveAlert(
-          fresh,
-          "free",
-          "critical",
-          "Free boundary almost certainly reached",
-          `${fmtInt(used)} of the inferred ${fmtInt(limit)} requests used · at most ${fmtInt(
-            headroom,
-          )} left. This is an inference, not an official quota.${etaText}`,
-          { view: "free", scroll: "quotaLabPanel" },
-        );
-      } else if (percent >= rules.free.warn) {
-        fireLiveAlert(
-          fresh,
-          "free",
-          "warn",
-          "Free window is approaching the inferred boundary",
-          `${fmtInt(used)} of the inferred ${fmtInt(limit)} requests used · ${fmtInt(
-            headroom,
-          )} headroom at most. This is an inference, not an official quota.${etaText}`,
-          { view: "free", scroll: "quotaLabPanel" },
-        );
-      }
+    if (!rules || !data || !data.live || !window.ocLiveRules) return;
+    const result = window.ocLiveRules.evaluateLiveRules({
+      data,
+      rules,
+      cooldowns: state.live.cooldowns,
+      now: Date.now(),
+      format: { int: fmtInt, usd: fmtUsd, pct: fmtPct, duration: fmtDuration },
+    });
+    if (result.changed) {
+      state.live.cooldowns = result.cooldowns;
+      saveLiveCooldowns();
     }
-
-    const meters = inputs.goMeters || {};
-    const goRules = [
-      ["fiveHour", "go5h", "5-hour"],
-      ["week", "goWeek", "week"],
-      ["month", "goMonth", "month"],
-    ];
-    for (const [key, ruleId, label] of goRules) {
-      const rule = rules[ruleId];
-      const meter = meters[key];
-      if (!rule || !rule.enabled || !meter || meter.percent == null) continue;
-      const percent = Number(meter.percent);
-      if (!Number.isFinite(percent)) continue;
-      const critical = percent >= 95;
-      if (!critical && percent < rule.warn) continue;
-      const resetsAt = meter.resetsAt ? Date.parse(meter.resetsAt) : NaN;
-      const reset = Number.isFinite(resetsAt) ? ` Resets in ${fmtDuration(resetsAt - now)}.` : "";
-      fireLiveAlert(
-        fresh,
-        ruleId,
-        critical ? "critical" : "warn",
-        `Go ${label} meter ${critical ? "near limit" : "warning"}`,
-        `${fmtUsd(meter.usedUsd)} of ${fmtUsd(meter.limitUsd)} used (${fmtPct(percent)}).${reset}`,
-        { view: "go" },
-      );
-    }
-
-    if (rules.sync.enabled) {
-      const errors = [inputs.syncError, inputs.goError].filter(Boolean);
-      if (errors.length) {
-        fireLiveAlert(
-          fresh,
-          "sync",
-          "critical",
-          "Console sync needs attention",
-          errors.join(" "),
-          { view: "console" },
-        );
-      }
-    }
-
-    if (rules.spike.enabled && inputs.spikeActive) {
-      const spike = data.insights && data.insights.spike;
-      if (spike && spike.today && spike.previous7dAverage) {
-        const requestRatio = Number(spike.requestRatio);
-        const costRatio = Number(spike.costRatio);
-        const requestValue = Number.isFinite(requestRatio) ? requestRatio : 0;
-        const costValue = Number.isFinite(costRatio) ? costRatio : 0;
-        const ratio = Math.max(requestValue, costValue);
-        const costDriven = costValue > requestValue;
-        if (ratio >= rules.spike.warn) {
-          fireLiveAlert(
-            fresh,
-            "spike",
-            "warn",
-            costDriven ? "Cost spike detected" : "Usage spike detected",
-            costDriven
-              ? `${fmtUsd(spike.today.costUsd)} reported today vs ${fmtUsd(
-                  spike.previous7dAverage.costUsd,
-                )} average (${costValue.toFixed(1)}×).`
-              : `${fmtInt(spike.today.requests)} requests today vs ${fmtInt(
-                  spike.previous7dAverage.requests,
-                )} average (${requestValue.toFixed(1)}×).`,
-            { view: "overview" },
-          );
-        }
-      }
-    }
-
-    if (fresh.length) {
-      state.live.alerts = state.live.alerts.slice(0, ALERT_MAX);
+    if (result.alerts.length) {
+      state.live.alerts = [...result.alerts, ...state.live.alerts].slice(0, ALERT_MAX);
       saveLiveAlerts();
-      announceLiveAlerts(fresh);
-      sendBrowserNotifications(fresh);
+      announceLiveAlerts(result.alerts);
+      sendBrowserNotifications(result.alerts);
     }
     renderLiveAlerts();
   }
@@ -1641,9 +1604,10 @@
       }
       if (warn) {
         warn.addEventListener("change", () => {
-          const def = LIVE_RULE_DEFAULTS[id];
+          const defaults = (window.ocLiveRules && window.ocLiveRules.RULE_DEFAULTS) || {};
+          const def = defaults[id] || { warn: 1 };
           const min = id === "spike" ? 1.1 : 1;
-          const max = id === "spike" ? 20 : 99;
+          const max = id === "spike" ? 20 : 95;
           let value = Number(warn.value);
           if (!Number.isFinite(value)) value = def.warn;
           value = Math.min(max, Math.max(min, value));
@@ -1673,7 +1637,8 @@
 
   async function toggleBrowserAlerts() {
     if (!("Notification" in window)) return;
-    if (Notification.permission === "default") {
+    const wasGranted = Notification.permission === "granted";
+    if (!wasGranted) {
       let permission;
       try {
         permission = await Notification.requestPermission();
@@ -1690,7 +1655,7 @@
       updateNotifyButton();
       return;
     }
-    state.live.notify = !state.live.notify;
+    state.live.notify = wasGranted ? !state.live.notify : true;
     writeLocal("oc-live-notify", state.live.notify ? "1" : "0");
     updateNotifyButton();
     if (state.live.notify) {
@@ -1737,6 +1702,7 @@
 
   function initLiveAlerts() {
     state.live.alerts = loadLiveAlerts();
+    state.live.cooldowns = loadLiveCooldowns() || seedLiveCooldowns(state.live.alerts);
     state.live.readAt = Number(readLocal("oc-live-read", "0")) || 0;
     state.live.notify = readLocal("oc-live-notify", "0") === "1";
     initLiveRules();

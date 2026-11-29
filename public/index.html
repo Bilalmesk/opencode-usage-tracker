@@ -3753,6 +3753,12 @@
         }
       }
 
+      @media (max-width: 380px) {
+        body.v2 .topbar-right a[href^="/api/export"] {
+          display: none;
+        }
+      }
+
       @media (pointer: coarse) {
         .v2-live-toggle,
         .v2-rule-toggle {
@@ -4089,6 +4095,7 @@
             </div>
           </div>
           <div class="v2-live-meta">
+            <span>Event <b id="liveEventAge">–</b></span>
             <span>Snapshot <b id="liveAge">–</b></span>
             <span>Console sync <b id="liveSyncAge">–</b></span>
             <span>Transport <b id="liveStreamNote">SSE /api/events</b></span>
@@ -4210,11 +4217,11 @@
               <div class="v2-rule" data-rule="free">
                 <label class="v2-rule-toggle">
                   <input type="checkbox" id="ruleFree" checked />
-                  <span><strong>Free boundary</strong><em>Inferred 512 · critical at 95%</em></span>
+                  <span><strong>Free boundary</strong><em id="ruleFreeLimitNote">Inferred 512 · critical at 95%</em></span>
                 </label>
                 <label class="v2-rule-threshold">
                   Warn
-                  <input type="number" id="ruleFreeWarn" min="1" max="99" step="1" value="80" inputmode="numeric" aria-label="Free boundary warning threshold, percent" />
+                  <input type="number" id="ruleFreeWarn" min="1" max="95" step="1" value="80" inputmode="numeric" aria-label="Free boundary warning threshold, percent" />
                   %
                 </label>
               </div>
@@ -4225,7 +4232,7 @@
                 </label>
                 <label class="v2-rule-threshold">
                   Warn
-                  <input type="number" id="ruleGo5hWarn" min="1" max="99" step="1" value="80" inputmode="numeric" aria-label="Go 5-hour warning threshold, percent" />
+                  <input type="number" id="ruleGo5hWarn" min="1" max="95" step="1" value="80" inputmode="numeric" aria-label="Go 5-hour warning threshold, percent" />
                   %
                 </label>
               </div>
@@ -4236,7 +4243,7 @@
                 </label>
                 <label class="v2-rule-threshold">
                   Warn
-                  <input type="number" id="ruleGoWeekWarn" min="1" max="99" step="1" value="80" inputmode="numeric" aria-label="Go week warning threshold, percent" />
+                  <input type="number" id="ruleGoWeekWarn" min="1" max="95" step="1" value="80" inputmode="numeric" aria-label="Go week warning threshold, percent" />
                   %
                 </label>
               </div>
@@ -4247,7 +4254,7 @@
                 </label>
                 <label class="v2-rule-threshold">
                   Warn
-                  <input type="number" id="ruleGoMonthWarn" min="1" max="99" step="1" value="80" inputmode="numeric" aria-label="Go month warning threshold, percent" />
+                  <input type="number" id="ruleGoMonthWarn" min="1" max="95" step="1" value="80" inputmode="numeric" aria-label="Go month warning threshold, percent" />
                   %
                 </label>
               </div>
@@ -4843,6 +4850,7 @@
     </dialog>
 
     <script src="/palette.js"></script>
+    <script src="/live-rules.js"></script>
     <script src="/v2.js"></script>
 
     <script>

@@ -124,14 +124,30 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(usage.live.rates.last5m.sessions, 3);
   assert.equal(typeof usage.live.rates.last5m.tokens, "number");
   assert.equal(usage.live.heatmap.reduce((sum, day) => sum + day.hours.length, 0), 168);
+  assert.equal(
+    usage.live.heatmap.reduce(
+      (sum, day) => sum + day.hours.reduce((daySum, hour) => daySum + hour.requests, 0),
+      0,
+    ),
+    3,
+  );
   assert.equal(usage.live.activeSessions, 3);
   assert.equal(usage.live.heatmap.length, 7);
   assert.equal(usage.live.heatmap[6].hours.length, 24);
+  for (let index = 1; index < usage.live.recentRequests.length; index += 1) {
+    assert.ok(usage.live.recentRequests[index - 1].t <= usage.live.recentRequests[index].t);
+  }
   assert.equal(usage.live.topSessions7d.length, 3);
+  assert.equal(usage.live.topSessions7d[0].id, "ses_ext");
+  assert.equal(usage.live.topSessions7d[0].requests, 1);
+  assert.equal(usage.live.topSessions7d[0].tokens, 45);
+  assert.equal(usage.live.topSessions7d[0].costUsd, 0.0123);
   assert.equal(typeof usage.live.topSessions7d[0].modelLabel, "string");
   assert.ok(usage.live.topSessions7d[0].modelLabel.length > 0);
   assert.equal(usage.live.alertInputs.freeInferredLimit, 512);
   assert.equal(typeof usage.live.sync.configured, "boolean");
+  assert.equal(typeof usage.live.sync.goEnabled, "boolean");
+  assert.doesNotMatch(JSON.stringify(usage.live), /hello|"prompt"|tool/i);
 
   const anthropic = usage.all.providers.find((p) => p.provider === "anthropic");
   assert.ok(anthropic, "external provider is detected");
@@ -168,6 +184,7 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.match(dashboard.text, /id="allSection"/);
   assert.match(dashboard.text, /id="goSection"/);
   assert.match(dashboard.text, /src="\/palette.js"/);
+  assert.match(dashboard.text, /src="\/live-rules.js"/);
   assert.match(dashboard.text, /src="\/v2.js"/);
   assert.match(dashboard.text, /id="liveSection"/);
   assert.match(dashboard.text, /id="livePulseChart"/);
@@ -226,6 +243,7 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(widget.res.status, 200);
   assert.match(widget.text, /renderGoWidget/);
 
-  const combined = health.text + usage.toString() + allCsv.text + goCsv.text + freeCsv.text;
+  const combined =
+    health.text + JSON.stringify(usage) + allCsv.text + goCsv.text + freeCsv.text;
   assert.doesNotMatch(combined, /console_session|subscriberUserId|payment_method_/);
 });
