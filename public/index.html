@@ -4146,7 +4146,12 @@
             <div class="v2-live-side-list">
               <div class="v2-live-side-row"><span>Requests · last 5m</span><strong id="liveFiveMinReq">–</strong></div>
               <div class="v2-live-side-row"><span>Tokens · last 5m</span><strong id="liveFiveMinTok">–</strong></div>
-              <div class="v2-live-side-row"><span>Free refusals · 1h</span><strong id="liveRefusals1h">–</strong></div>
+              <div
+                class="v2-live-side-row"
+                title="Raw HTTP 429 events; a retry burst can count more than once."
+              >
+                <span>Free refusals · 1h</span><strong id="liveRefusals1h">–</strong>
+              </div>
               <div class="v2-live-side-row"><span>Latest model</span><strong id="liveLastModel">–</strong></div>
             </div>
           </article>

@@ -1247,6 +1247,13 @@
     const navCount = $("v2LiveCount");
     if (navCount) navCount.textContent = fmtCompact(one.requests);
 
+    // The Live widgets are rebuilt from the snapshot; skip that DOM work while
+    // another view is on screen. setView("live") renders them on entry.
+    if (section.classList.contains("v2-view-off")) {
+      renderLiveAge();
+      return;
+    }
+
     renderLivePulse(live);
     renderLiveHeatmap(live);
     renderLiveSessions(data);
@@ -1498,13 +1505,19 @@
       const percent = limit > 0 ? (used / limit) * 100 : 0;
       const eta = Number(inputs.freeEtaMs);
       const etaText = Number.isFinite(eta) && eta > 0 ? ` Projected to hit the boundary in ${fmtDuration(eta)}.` : "";
+      const resetAt = inputs.freeResetAt ? Date.parse(inputs.freeResetAt) : NaN;
+      const resetText = Number.isFinite(resetAt) ? ` Resets in ${fmtDuration(resetAt - now)}.` : "";
       if (data.meta && data.meta.status === "limited") {
+        const source =
+          used > 0
+            ? `The server observed ${fmtInt(used)} free requests in the current 24h window.`
+            : "A free-model request was refused locally.";
         fireLiveAlert(
           fresh,
           "free",
           "critical",
           "Free tier is refused",
-          `The server observed ${fmtInt(used)} free requests in the current 24h window. Other plans are unaffected.${etaText}`,
+          `${source} Other plans are unaffected.${resetText}${etaText}`,
           { view: "free", scroll: "quotaLabPanel" },
         );
       } else if (percent >= 95) {
@@ -1574,18 +1587,29 @@
 
     if (rules.spike.enabled && inputs.spikeActive) {
       const spike = data.insights && data.insights.spike;
-      const ratio = spike ? Number(spike.requestRatio) : NaN;
-      if (Number.isFinite(ratio) && ratio >= rules.spike.warn && spike.today && spike.previous7dAverage) {
-        fireLiveAlert(
-          fresh,
-          "spike",
-          "warn",
-          "Usage spike detected",
-          `${fmtInt(spike.today.requests)} requests today vs ${fmtInt(
-            spike.previous7dAverage.requests,
-          )} average (${ratio.toFixed(1)}×).`,
-          { view: "overview" },
-        );
+      if (spike && spike.today && spike.previous7dAverage) {
+        const requestRatio = Number(spike.requestRatio);
+        const costRatio = Number(spike.costRatio);
+        const requestValue = Number.isFinite(requestRatio) ? requestRatio : 0;
+        const costValue = Number.isFinite(costRatio) ? costRatio : 0;
+        const ratio = Math.max(requestValue, costValue);
+        const costDriven = costValue > requestValue;
+        if (ratio >= rules.spike.warn) {
+          fireLiveAlert(
+            fresh,
+            "spike",
+            "warn",
+            costDriven ? "Cost spike detected" : "Usage spike detected",
+            costDriven
+              ? `${fmtUsd(spike.today.costUsd)} reported today vs ${fmtUsd(
+                  spike.previous7dAverage.costUsd,
+                )} average (${costValue.toFixed(1)}×).`
+              : `${fmtInt(spike.today.requests)} requests today vs ${fmtInt(
+                  spike.previous7dAverage.requests,
+                )} average (${requestValue.toFixed(1)}×).`,
+            { view: "overview" },
+          );
+        }
       }
     }
 
