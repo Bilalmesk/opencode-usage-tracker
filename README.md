@@ -120,9 +120,10 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
   (inferred limit; warn 80%, critical 95%; a current free refusal is critical),
   Go 5h/week/month meters (warn 80%, critical 95%), Console/Go sync error
   (critical), and usage spike vs the 7-day request or cost average. The spike
-  rule is evaluated directly against its configured threshold, with no hidden
-  minimum-ratio gate. Alerts dedupe for 30 minutes unless severity rises; this
-  cooldown survives **Clear**. A polite live region announces new alerts; the
+  rule is evaluated directly against its configured threshold, with a visible
+  20-request default floor. Alerts dedupe for 30 minutes unless severity rises;
+  this cooldown survives **Clear** and is seeded from retained alerts when
+  upgrading from an older build. A polite live region announces new alerts; the
   bell shows unread counts and opens the notification center. `Open` jumps to
   the relevant view (`Free tier` opens Quota Lab).
 - **Browser notifications:** opt-in from the notification panel. Permission is
@@ -887,9 +888,10 @@ an ephemeral port, and verifies the API, all three CSVs, the v3
 dashboard/Live shell, the widget, and that no credential fields leak. It never
 reads your real database, config, or `.console-sync.json`. The pure alert
 engine (`public/live-rules.js`) is tested directly for cooldowns, severity
-escalation, unconfigured sync errors, sub-2× spikes, cost spikes, and disabled
-rules. `public/v2.js`, `public/live-rules.js`, and the inline page scripts are
-syntax-checked independently.
+escalation, cooldown migration, unconfigured sync errors, sub-2× spikes, cost
+spikes, the visible volume floor, disabled rules, and the stream watchdog
+decision. `public/v2.js`, `public/live-rules.js`, and the inline page scripts
+are syntax-checked independently.
 
 CI (`.github/workflows/ci.yml`) runs the same tests on every push to `main` and
 every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).

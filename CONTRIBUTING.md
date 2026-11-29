@@ -54,8 +54,9 @@ The suite has three parts:
   event, CSVs, dashboard structure, widget, and that no credential fields
   leak.
 - `test/live-rules.test.mjs` — loads `public/live-rules.js` in a VM and tests
-  cooldowns, severity escalation, unconfigured sync errors, disabled rules,
-  sub-2× spikes, cost spikes, and empty snapshots.
+  cooldowns, severity escalation, cooldown migration, unconfigured sync
+  errors, disabled rules, sub-2× spikes, cost spikes, the visible volume floor,
+  the stream watchdog decision, and empty snapshots.
 
 Useful env vars for tests:
 
@@ -123,8 +124,9 @@ clearly labelled source.
   notifications. Session names stay hidden by default.
 - Put rule decisions in `public/live-rules.js`; keep DOM, `localStorage`, and
   notification delivery in `public/v2.js`. A rule change needs a matching
-  `test/live-rules.test.mjs` case. Keep the spike rule driven by the configured
-  threshold rather than the server's `spikeActive` convenience flag.
+  `test/live-rules.test.mjs` case. Keep the spike rule driven by its configured
+  ratio and visible minimum-request floor rather than the server's
+  `spikeActive` convenience flag.
 - Charts and heatmaps need a text summary or a semantic table alternative.
   New controls need an accessible name and a visible focus state.
 - Keep keyboard access working: `Ctrl/Cmd+K` opens the palette, `Escape`

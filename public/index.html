@@ -3158,9 +3158,10 @@
 
       .v2-rule {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 8px 10px;
         min-width: 0;
         padding: 10px 11px;
         border: 1px solid var(--v2-line);
@@ -3207,6 +3208,7 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
+        margin-left: auto;
         flex: 0 0 auto;
         color: var(--faint);
         font-size: 10.5px;
@@ -4283,7 +4285,9 @@
                 <label class="v2-rule-threshold">
                   Warn
                   <input type="number" id="ruleSpikeWarn" min="1.1" max="20" step="0.1" value="2" inputmode="decimal" aria-label="Usage spike warning threshold, multiple of the 7-day average" />
-                  ×
+                  × · min
+                  <input type="number" id="ruleSpikeMin" min="1" max="1000" step="1" value="20" inputmode="numeric" aria-label="Minimum requests before the spike rule can fire" />
+                  req
                 </label>
               </div>
             </div>

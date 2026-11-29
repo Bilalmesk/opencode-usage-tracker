@@ -11,7 +11,7 @@
     goWeek: { enabled: true, warn: 80 },
     goMonth: { enabled: true, warn: 80 },
     sync: { enabled: true },
-    spike: { enabled: true, warn: 2 },
+    spike: { enabled: true, warn: 2, minRequests: 20 },
   };
 
   const defaultFormat = {
@@ -34,6 +34,33 @@
       return `${m}m`;
     },
   };
+
+  function seedCooldownsFromAlerts(alerts) {
+    const out = {};
+    for (const alert of alerts || []) {
+      const at = Number(alert && alert.at);
+      if (!Number.isFinite(at)) continue;
+      if (!out[alert.rule] || at > out[alert.rule].at) {
+        out[alert.rule] = {
+          at,
+          rank: SEVERITY_RANK[alert.severity] || 0,
+        };
+      }
+    }
+    return out;
+  }
+
+  function resolveCooldowns(stored, alerts) {
+    if (stored && typeof stored === "object" && Object.keys(stored).length) return stored;
+    return seedCooldownsFromAlerts(alerts);
+  }
+
+  function shouldDropLiveStream(lastEventAt, now, refreshMs) {
+    const last = Number(lastEventAt);
+    if (!Number.isFinite(last) || last <= 0) return false;
+    const interval = Math.max(15_000, Math.max(2000, Number(refreshMs) || 5000) * 3);
+    return Number(now) - last > interval;
+  }
 
   function evaluateLiveRules(options) {
     const { data, rules, cooldowns = {}, now, format } = options || {};
@@ -164,7 +191,12 @@
         const costDriven = costRatio > requestRatio;
         let threshold = Number(rules.spike.warn);
         if (!Number.isFinite(threshold) || threshold <= 0) threshold = 2;
-        if (ratio >= threshold) {
+        let minRequests = Number(rules.spike.minRequests);
+        if (!Number.isFinite(minRequests) || minRequests < 1) minRequests = 20;
+        const todayRequests = Number(spike.today.requests) || 0;
+        if (todayRequests < minRequests) {
+          // Too little volume to call a spike; this floor is visible in the UI.
+        } else if (ratio >= threshold) {
           fire(
             "spike",
             "warn",
@@ -190,5 +222,8 @@
     SEVERITY_RANK,
     RULE_DEFAULTS,
     evaluateLiveRules,
+    resolveCooldowns,
+    seedCooldownsFromAlerts,
+    shouldDropLiveStream,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -487,7 +487,12 @@
       2000,
       (state.data && state.data.meta && state.data.meta.refreshMs) || 5000,
     );
-    if (last && Date.now() - last <= Math.max(15_000, refreshMs * 3)) return;
+    const now = Date.now();
+    const drop =
+      window.ocLiveRules && window.ocLiveRules.shouldDropLiveStream
+        ? window.ocLiveRules.shouldDropLiveStream(last, now, refreshMs)
+        : last > 0 && now - last > Math.max(15_000, refreshMs * 3);
+    if (!drop) return;
     // An open EventSource can still go silent. Drop it and let polling carry
     // the page until the reconnect timer succeeds.
     if (liveStream.source) {
@@ -1240,6 +1245,19 @@
       setText(id, "–");
     }
     setText("liveReqMinSub", "live snapshot unavailable");
+    setText("liveTokMinSub", "waiting for data");
+    setText("liveCostHourSub", "waiting for data");
+    setText("liveActiveSub", "waiting for data");
+    setText("livePulseNote", "Waiting for the live snapshot…");
+    setText("liveTickerSub", "Waiting for the live snapshot…");
+    setText("liveAge", "–");
+    setText("liveEventAge", "–");
+    setText("liveSyncAge", "–");
+    state.live.lastPayloadAt = 0;
+    state.live.syncAt = 0;
+    state.live.syncConfigured = null;
+    const stats = $("liveHeatmapStats");
+    if (stats) stats.textContent = "";
     const waiting = (id, text) => {
       const wrap = $(id);
       if (!wrap) return;
@@ -1280,7 +1298,8 @@
     const syncState =
       live.sync && live.sync.configured === false
         ? "Console not configured"
-        : live.sync && (live.sync.error || live.sync.goError)
+        : live.sync &&
+            (live.sync.error || (live.sync.goEnabled !== false && live.sync.goError))
           ? "sync needs attention"
           : "sync healthy";
     setText("liveActiveSub", `${fmtInt(fifteen.requests)} requests in the last 15m · ${syncState}`);
@@ -1336,10 +1355,10 @@
     }
     const sync = $("liveSyncAge");
     if (!sync) return;
-    if (state.live.syncAt) {
-      sync.textContent = `${fmtDuration(Date.now() - state.live.syncAt)} ago`;
-    } else if (state.live.syncConfigured === false) {
+    if (state.live.syncConfigured === false) {
       sync.textContent = "not configured";
+    } else if (state.live.syncAt) {
+      sync.textContent = `${fmtDuration(Date.now() - state.live.syncAt)} ago`;
     } else {
       sync.textContent = "never";
     }
@@ -1372,7 +1391,7 @@
     goWeek: { toggle: "ruleGoWeek", warn: "ruleGoWeekWarn" },
     goMonth: { toggle: "ruleGoMonth", warn: "ruleGoMonthWarn" },
     sync: { toggle: "ruleSync" },
-    spike: { toggle: "ruleSpike", warn: "ruleSpikeWarn" },
+    spike: { toggle: "ruleSpike", warn: "ruleSpikeWarn", min: "ruleSpikeMin" },
   };
 
   function loadLiveRules() {
@@ -1392,6 +1411,12 @@
       if (def.warn != null && Number.isFinite(Number(raw.warn)) && Number(raw.warn) > 0) {
         const maxWarn = id === "spike" ? 20 : 95;
         rules[id].warn = Math.min(maxWarn, Math.max(id === "spike" ? 1.1 : 1, Number(raw.warn)));
+      }
+      if (def.minRequests != null) {
+        rules[id].minRequests = Math.min(
+          1000,
+          Math.max(1, Number(raw.minRequests) || def.minRequests),
+        );
       }
     }
     return rules;
@@ -1420,8 +1445,10 @@
   }
 
   function loadLiveCooldowns() {
+    const stored = readLocal("oc-live-cooldowns", null);
+    if (!stored) return null;
     try {
-      const raw = JSON.parse(readLocal("oc-live-cooldowns", "{}"));
+      const raw = JSON.parse(stored);
       if (raw && typeof raw === "object" && !Array.isArray(raw)) {
         const out = {};
         for (const [rule, entry] of Object.entries(raw)) {
@@ -1432,25 +1459,12 @@
             };
           }
         }
-        return out;
+        return Object.keys(out).length ? out : null;
       }
     } catch {
       /* corrupt storage */
     }
     return null;
-  }
-
-  function seedLiveCooldowns(alerts) {
-    const ranks = (window.ocLiveRules && window.ocLiveRules.SEVERITY_RANK) || {};
-    const out = {};
-    for (const alert of alerts) {
-      const at = Number(alert.at);
-      if (!Number.isFinite(at)) continue;
-      if (!out[alert.rule] || at > out[alert.rule].at) {
-        out[alert.rule] = { at, rank: ranks[alert.severity] || 0 };
-      }
-    }
-    return out;
   }
 
   function saveLiveCooldowns() {
@@ -1522,10 +1536,15 @@
       if (!rule) continue;
       const toggle = $(inputs.toggle);
       const warn = inputs.warn ? $(inputs.warn) : null;
+      const min = inputs.min ? $(inputs.min) : null;
       if (toggle) toggle.checked = rule.enabled;
       if (warn) {
         warn.value = String(rule.warn);
         warn.disabled = !rule.enabled;
+      }
+      if (min) {
+        min.value = String(rule.minRequests);
+        min.disabled = !rule.enabled;
       }
     }
     const pill = $("liveRuleState");
@@ -1595,10 +1614,24 @@
     for (const [id, inputs] of Object.entries(LIVE_RULE_INPUTS)) {
       const toggle = $(inputs.toggle);
       const warn = inputs.warn ? $(inputs.warn) : null;
+      const min = inputs.min ? $(inputs.min) : null;
       if (toggle) {
         toggle.addEventListener("change", () => {
           state.live.rules[id].enabled = toggle.checked;
           if (warn) warn.disabled = !toggle.checked;
+          if (min) min.disabled = !toggle.checked;
+          persist();
+        });
+      }
+      if (min) {
+        min.addEventListener("change", () => {
+          const defaults = (window.ocLiveRules && window.ocLiveRules.RULE_DEFAULTS) || {};
+          const def = defaults[id] || { minRequests: 20 };
+          let value = Number(min.value);
+          if (!Number.isFinite(value)) value = def.minRequests;
+          value = Math.min(1000, Math.max(1, Math.round(value)));
+          min.value = String(value);
+          state.live.rules[id].minRequests = value;
           persist();
         });
       }
@@ -1702,7 +1735,11 @@
 
   function initLiveAlerts() {
     state.live.alerts = loadLiveAlerts();
-    state.live.cooldowns = loadLiveCooldowns() || seedLiveCooldowns(state.live.alerts);
+    const storedCooldowns = loadLiveCooldowns();
+    state.live.cooldowns = window.ocLiveRules
+      ? window.ocLiveRules.resolveCooldowns(storedCooldowns, state.live.alerts)
+      : storedCooldowns || {};
+    if (!storedCooldowns && Object.keys(state.live.cooldowns).length) saveLiveCooldowns();
     state.live.readAt = Number(readLocal("oc-live-read", "0")) || 0;
     state.live.notify = readLocal("oc-live-notify", "0") === "1";
     initLiveRules();

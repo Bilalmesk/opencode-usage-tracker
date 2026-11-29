@@ -206,6 +206,11 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(palette.res.status, 200);
   assert.match(palette.text, /ocProviderColor/);
 
+  const rulesScript = await get(server.port, "/live-rules.js");
+  assert.equal(rulesScript.res.status, 200);
+  assert.match(rulesScript.text, /evaluateLiveRules/);
+  assert.match(rulesScript.text, /shouldDropLiveStream/);
+
   const shell = await get(server.port, "/v2.js");
   assert.equal(shell.res.status, 200);
   assert.match(shell.text, /window\.v2Render/);

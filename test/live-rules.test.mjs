@@ -10,7 +10,13 @@ const sandbox = {};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(root, "public/live-rules.js"), "utf8"), sandbox);
 
-const { evaluateLiveRules, RULE_DEFAULTS } = sandbox.ocLiveRules;
+const {
+  evaluateLiveRules,
+  resolveCooldowns,
+  seedCooldownsFromAlerts,
+  shouldDropLiveStream,
+  RULE_DEFAULTS,
+} = sandbox.ocLiveRules;
 const MINUTE = 60_000;
 const format = {
   int: (value) => String(Math.round(Number(value) || 0)),
@@ -155,7 +161,7 @@ test("spike thresholds below 2x and cost-only spikes are evaluated", () => {
   const ruleSet = rules();
   ruleSet.spike.warn = 1.5;
   data.insights.spike.requestRatio = 1.6;
-  data.insights.spike.today.requests = 16;
+  data.insights.spike.today.requests = 20;
   data.insights.spike.previous7dAverage.requests = 10;
   const requestSpike = evaluate(data, ruleSet);
   assert.equal(requestSpike.alerts.length, 1);
@@ -169,6 +175,65 @@ test("spike thresholds below 2x and cost-only spikes are evaluated", () => {
   assert.equal(costSpike.alerts.length, 1);
   assert.equal(costSpike.alerts[0].title, "Cost spike detected");
   assert.match(costSpike.alerts[0].body, /\$1.70/);
+});
+
+test("the spike volume floor is visible and configurable", () => {
+  const data = baseData();
+  const ruleSet = rules();
+  ruleSet.spike.warn = 1.5;
+  data.insights.spike.requestRatio = 3;
+  data.insights.spike.today.requests = 1;
+  data.insights.spike.previous7dAverage.requests = 0.33;
+  const floor = evaluate(data, ruleSet);
+  assert.equal(floor.alerts.length, 0);
+
+  ruleSet.spike.minRequests = 1;
+  const allowed = evaluate(data, ruleSet);
+  assert.equal(allowed.alerts.length, 1);
+  assert.equal(allowed.alerts[0].title, "Usage spike detected");
+});
+
+test("cooldown memory is seeded from persisted alerts for the upgrade path", () => {
+  const alerts = [
+    { rule: "free", severity: "warn", at: 100 },
+    { rule: "free", severity: "critical", at: 200 },
+    { rule: "goMonth", severity: "warn", at: 150 },
+  ];
+  const seeded = resolveCooldowns(null, alerts);
+  assert.equal(seeded.free.at, 200);
+  assert.equal(seeded.free.rank, 2);
+  assert.equal(seeded.goMonth.at, 150);
+  assert.equal(seeded.goMonth.rank, 1);
+
+  const empty = resolveCooldowns({}, alerts);
+  assert.equal(empty.free.at, 200);
+
+  const stored = { free: { at: 300, rank: 2 } };
+  assert.equal(resolveCooldowns(stored, alerts), stored);
+
+  // Clearing history must not clear the seeded cooldown memory.
+  const afterClear = resolveCooldowns(seeded, []);
+  assert.equal(afterClear.free.at, 200);
+  assert.equal(afterClear.free.rank, 2);
+});
+
+test("seeded cooldowns keep only the newest rank per rule", () => {
+  const seeded = seedCooldownsFromAlerts([
+    { rule: "free", severity: "warn", at: 50 },
+    { rule: "free", severity: "warn", at: 150 },
+    { rule: "free", severity: "critical", at: 100 },
+  ]);
+  assert.equal(seeded.free.at, 150);
+  assert.equal(seeded.free.rank, 1);
+});
+
+test("the stream watchdog drops only after the grace window", () => {
+  const now = 1_000_000;
+  assert.equal(shouldDropLiveStream(0, now, 5000), false);
+  assert.equal(shouldDropLiveStream(now - 14_000, now, 5000), false);
+  assert.equal(shouldDropLiveStream(now - 16_000, now, 5000), true);
+  assert.equal(shouldDropLiveStream(now - 29_000, now, 10_000), false);
+  assert.equal(shouldDropLiveStream(now - 31_000, now, 10_000), true);
 });
 
 test("missing live data returns no alerts and keeps cooldown memory", () => {
