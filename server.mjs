@@ -2555,6 +2555,108 @@ function buildData() {
     },
   };
 
+  // Live control-room snapshot. This is metadata only: no prompts, tool
+  // payloads, or files. Session names are hidden by the client by default.
+  const liveRows = allRows.filter((row) => row.t >= now - DAY_MS);
+  const liveRates = (ms) => sumAllRows(allRows.filter((row) => row.t >= now - ms));
+  const recentLiveRows = liveRows.slice(-50);
+  const recentRequests = recentLiveRows.map((row) => ({
+    at: new Date(row.t).toISOString(),
+    t: row.t,
+    provider: row.provider,
+    providerName: row.providerName,
+    plan: row.plan,
+    kind: row.kind,
+    model: row.model,
+    tokens: row.tokens.total,
+    costUsd: round(row.costUsd, 4),
+    sessionId: row.sid || null,
+    sessionTitle: row.sid ? sessionTitles.get(row.sid) || "Untitled session" : null,
+  }));
+  const activeSessionIds = new Set(liveRows.filter((row) => row.t >= now - 15 * 60_000).map((row) => row.sid));
+  const heatmap = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const day = dayKey(now - i * DAY_MS);
+    const hours = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      requests: 0,
+      tokens: 0,
+      costUsd: 0,
+    }));
+    for (const row of allRows) {
+      if (dayKey(row.t) !== day) continue;
+      const hour = new Date(row.t).getUTCHours();
+      hours[hour].requests += 1;
+      hours[hour].tokens += row.tokens.total;
+      hours[hour].costUsd += row.costUsd;
+    }
+    heatmap.push({
+      day,
+      hours: hours.map((hour) => ({ ...hour, costUsd: round(hour.costUsd, 4) })),
+    });
+  }
+  const sessionRollup = new Map();
+  for (const row of allRows) {
+    if (row.t < now - 7 * DAY_MS) continue;
+    let entry = sessionRollup.get(row.sid);
+    if (!entry) {
+      entry = {
+        id: row.sid,
+        title: row.sid ? sessionTitles.get(row.sid) || "Untitled session" : "Unattributed",
+        requests: 0,
+        tokens: 0,
+        costUsd: 0,
+        lastAt: row.t,
+        model: row.model,
+      };
+      sessionRollup.set(row.sid, entry);
+    }
+    entry.requests += 1;
+    entry.tokens += row.tokens.total;
+    entry.costUsd += row.costUsd;
+    entry.lastAt = Math.max(entry.lastAt, row.t);
+    entry.model = row.model;
+  }
+  const topSessions7d = [...sessionRollup.values()]
+    .sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens)
+    .slice(0, 10)
+    .map((session) => ({
+      ...session,
+      costUsd: round(session.costUsd, 4),
+      lastAt: new Date(session.lastAt).toISOString(),
+    }));
+  const live = {
+    generatedAt: new Date(now).toISOString(),
+    rates: {
+      last1m: liveRates(60_000),
+      last5m: liveRates(5 * 60_000),
+      last15m: liveRates(15 * 60_000),
+      last1h: liveRates(60 * 60_000),
+    },
+    recentRequests,
+    activeSessions: activeSessionIds.size,
+    heatmap,
+    topSessions7d,
+    sync: {
+      configured: Boolean(CONSOLE.cookie),
+      lastSyncAt: consoleData.lastSyncAt ? new Date(consoleData.lastSyncAt).toISOString() : null,
+      error: consoleData.lastError || null,
+      goError: consoleData.goError || null,
+      lastItemCount: consoleData.lastItemCount,
+    },
+    alertInputs: {
+      freeServerRequests: freeQuota.serverWindow.requests,
+      freeInferredLimit: freeQuota.inferred.dailyRequests,
+      freeHeadroom: freeQuota.headroomUpperBound,
+      freeEtaMs: freeQuota.forecast.etaMs,
+      freeResetAt: freeQuota.forecast.resetAt,
+      goMeters: go.meters || null,
+      spikeActive: insights.spike.active,
+      syncError: consoleData.lastError || null,
+      goError: consoleData.goError || null,
+    },
+  };
+
   const todayHours = hourly;
 
   const topSessions = [...sessionStats.values()]
@@ -2712,6 +2814,7 @@ function buildData() {
     totals,
     freeQuota,
     insights,
+    live,
     go,
     all: allUsage,
     server: consoleSummary(),

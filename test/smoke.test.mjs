@@ -117,6 +117,15 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(usage.insights.rates.last6h.requests, 3);
   assert.equal(usage.insights.spike.active, false);
 
+  assert.equal(usage.live.recentRequests.length, 3);
+  assert.equal(usage.live.rates.last5m.requests, 3);
+  assert.equal(usage.live.activeSessions, 3);
+  assert.equal(usage.live.heatmap.length, 7);
+  assert.equal(usage.live.heatmap[6].hours.length, 24);
+  assert.equal(usage.live.topSessions7d.length, 3);
+  assert.equal(usage.live.alertInputs.freeInferredLimit, 512);
+  assert.equal(typeof usage.live.sync.configured, "boolean");
+
   const anthropic = usage.all.providers.find((p) => p.provider === "anthropic");
   assert.ok(anthropic, "external provider is detected");
   assert.equal(anthropic.plan, "API");
