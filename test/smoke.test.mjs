@@ -125,6 +125,8 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(usage.live.heatmap.length, 7);
   assert.equal(usage.live.heatmap[6].hours.length, 24);
   assert.equal(usage.live.topSessions7d.length, 3);
+  assert.equal(typeof usage.live.topSessions7d[0].modelLabel, "string");
+  assert.ok(usage.live.topSessions7d[0].modelLabel.length > 0);
   assert.equal(usage.live.alertInputs.freeInferredLimit, 512);
   assert.equal(typeof usage.live.sync.configured, "boolean");
 
@@ -172,6 +174,8 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.match(dashboard.text, /id="liveBell"/);
   assert.match(dashboard.text, /id="liveAlerts"/);
   assert.match(dashboard.text, /id="liveRules"/);
+  assert.match(dashboard.text, /id="liveHeatmap"/);
+  assert.match(dashboard.text, /id="liveTopSessions"/);
   assert.match(dashboard.text, /id="ruleFreeWarn"/);
   assert.match(dashboard.text, /id="ruleGoMonth"/);
   assert.match(dashboard.text, /id="ruleSpikeWarn"/);

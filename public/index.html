@@ -2787,6 +2787,166 @@
         font-size: 12px;
       }
 
+      .v2-heatmap {
+        overflow-x: auto;
+        margin: 2px -4px 0;
+      }
+
+      .v2-heatmap table {
+        width: 100%;
+        min-width: 0;
+        border-collapse: separate;
+        border-spacing: 3px;
+        table-layout: fixed;
+        font-size: 9px;
+      }
+
+      .v2-heatmap th {
+        padding: 0;
+        border: 0;
+        color: var(--faint);
+        font-size: 8.5px;
+        font-weight: 550;
+        letter-spacing: 0;
+        text-align: center;
+        text-transform: none;
+        white-space: nowrap;
+      }
+
+      .v2-heatmap col.heat-day-col {
+        width: 52px;
+      }
+
+      .v2-heatmap th[scope="row"] {
+        padding-right: 5px;
+        text-align: right;
+      }
+
+      .v2-heatmap td {
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--v2-soft);
+      }
+
+      .v2-heatmap td[data-level="1"] {
+        outline: 1px solid rgba(139, 92, 246, 0.16);
+        outline-offset: -1px;
+      }
+
+      .v2-heatmap-legend {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 9px;
+        color: var(--faint);
+        font-size: 10px;
+      }
+
+      .v2-heatmap-legend i {
+        display: inline-block;
+        width: 78px;
+        height: 8px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(139, 92, 246, 0.08), rgba(139, 92, 246, 0.85));
+      }
+
+      .v2-heatmap-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 11px;
+      }
+
+      .v2-heatmap-stat {
+        min-width: 0;
+        padding: 8px 9px;
+        border: 1px solid var(--v2-line);
+        border-radius: 10px;
+        background: var(--v2-soft);
+      }
+
+      .v2-heatmap-stat span {
+        display: block;
+        color: var(--faint);
+        font-size: 9px;
+        font-weight: 650;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+
+      .v2-heatmap-stat strong {
+        display: block;
+        margin-top: 3px;
+        font-size: 12.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .v2-top-sessions table {
+        width: 100%;
+        min-width: 0;
+        border-collapse: collapse;
+        font-size: 11.5px;
+      }
+
+      .v2-top-sessions th,
+      .v2-top-sessions td {
+        padding: 7px 6px;
+        border-bottom: 1px solid var(--v2-line);
+        text-align: left;
+        vertical-align: middle;
+      }
+
+      .v2-top-sessions th {
+        color: var(--faint);
+        font-size: 9px;
+        font-weight: 650;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .v2-top-sessions tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
+      .v2-top-sessions .num {
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-top-sessions .title {
+        display: block;
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text);
+        font-weight: 550;
+      }
+
+      .v2-top-sessions .model {
+        display: block;
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--faint);
+        font-size: 9.5px;
+        font-weight: 400;
+      }
+
+      .v2-top-sessions .rank {
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+        width: 20px;
+      }
+
       .v2-bell {
         position: relative;
       }
@@ -3519,6 +3679,32 @@
           flex: 1 1 auto;
         }
 
+        .v2-heatmap-stats {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .v2-heatmap-stat:last-child {
+          grid-column: span 2;
+        }
+
+        .v2-heatmap td {
+          height: 18px;
+        }
+
+        .v2-heatmap col.heat-day-col {
+          width: 40px;
+        }
+
+        .v2-top-sessions th,
+        .v2-top-sessions td {
+          padding: 7px 4px;
+        }
+
+        .v2-top-sessions .title,
+        .v2-top-sessions .model {
+          max-width: 118px;
+        }
+
         .v2-ticker-table {
           table-layout: fixed;
         }
@@ -3948,6 +4134,34 @@
               <div class="v2-live-side-row"><span>Free refusals · 1h</span><strong id="liveRefusals1h">–</strong></div>
               <div class="v2-live-side-row"><span>Latest model</span><strong id="liveLastModel">–</strong></div>
             </div>
+          </article>
+
+          <article class="card v2-panel span-7">
+            <div class="card-head">
+              <div>
+                <h2>Usage heatmap</h2>
+                <p>Requests by UTC day and hour · last 7 days.</p>
+              </div>
+              <span class="pill" id="liveHeatmapTotal">–</span>
+            </div>
+            <div class="v2-heatmap" id="liveHeatmap"></div>
+            <div class="v2-heatmap-legend">
+              <span>Less</span>
+              <i aria-hidden="true"></i>
+              <span>More</span>
+              <span style="margin-left: auto">Hover a cell for tokens and cost</span>
+            </div>
+            <div class="v2-heatmap-stats" id="liveHeatmapStats"></div>
+          </article>
+
+          <article class="card v2-panel span-5">
+            <div class="card-head">
+              <div>
+                <h2>Top sessions · 7d</h2>
+                <p>By reported cost, then tokens. Titles follow the privacy toggle.</p>
+              </div>
+            </div>
+            <div class="v2-top-sessions" id="liveTopSessions"></div>
           </article>
 
           <article class="card v2-panel span-12">

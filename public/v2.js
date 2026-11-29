@@ -273,7 +273,10 @@
           writeLocal("oc-live-hide-sessions", state.live.hideSessions ? "1" : "0");
           const toggle = $("liveHideSessions");
           if (toggle) toggle.checked = state.live.hideSessions;
-          if (state.data) renderLiveTicker(state.data);
+          if (state.data) {
+            renderLiveTicker(state.data);
+            renderLiveSessions(state.data);
+          }
         },
       },
       { label: "Download free CSV", hint: "csv", run: () => (location.href = "/api/export.csv") },
@@ -866,6 +869,12 @@
     return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
   }
 
+  function liveShortDay(day) {
+    const date = new Date(`${day}T00:00:00Z`);
+    const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getUTCDay()];
+    return `${weekday} ${date.getUTCDate()}`;
+  }
+
   function livePulseSvg(live) {
     const minutes = Array.isArray(live.minutes) ? live.minutes : [];
     if (!minutes.length) return "";
@@ -950,6 +959,168 @@
           }. The cyan line is tokens on its own scale.`
         : "No requests in the last 60 minutes.";
     }
+  }
+
+  function renderLiveHeatmap(live) {
+    const wrap = $("liveHeatmap");
+    if (!wrap) return;
+    const days = Array.isArray(live.heatmap) ? live.heatmap : [];
+    wrap.textContent = "";
+    if (!days.length) {
+      wrap.append(node("div", "v2-live-empty", "No heatmap data yet."));
+      setText("liveHeatmapTotal", "–");
+      return;
+    }
+    let max = 0;
+    let total = 0;
+    let totalTokens = 0;
+    const hourTotals = Array.from({ length: 24 }, () => 0);
+    const dayTotals = [];
+    for (const day of days) {
+      let dayTotal = 0;
+      (day.hours || []).forEach((hour, index) => {
+        const value = hour.requests || 0;
+        max = Math.max(max, value);
+        total += value;
+        dayTotal += value;
+        totalTokens += hour.tokens || 0;
+        if (index < 24) hourTotals[index] += value;
+      });
+      dayTotals.push({ day: day.day, requests: dayTotal });
+    }
+    setText("liveHeatmapTotal", `${fmtInt(total)} req · 7d`);
+    if (!max) {
+      wrap.append(node("div", "v2-live-empty", "No requests in the last 7 days."));
+      return;
+    }
+    const table = node("table");
+    table.append(
+      node("caption", "visually-hidden", "Requests by UTC hour for the last seven days."),
+    );
+    const colgroup = node("colgroup");
+    colgroup.append(node("col", "heat-day-col"));
+    const hourCols = node("col");
+    hourCols.span = 24;
+    colgroup.append(hourCols);
+    table.append(colgroup);
+    const thead = node("thead");
+    const headRow = node("tr");
+    const corner = node("th");
+    corner.scope = "col";
+    corner.append(node("span", "visually-hidden", "Day"));
+    headRow.append(corner);
+    for (let hour = 0; hour < 24; hour += 1) {
+      const hh = String(hour).padStart(2, "0");
+      const th = node("th", null, hh);
+      th.scope = "col";
+      th.title = `${hh}:00 UTC`;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = node("tbody");
+    for (const day of days) {
+      const row = node("tr");
+      const dayLabel = node("th", null, liveShortDay(day.day));
+      dayLabel.scope = "row";
+      row.append(dayLabel);
+      for (let hour = 0; hour < 24; hour += 1) {
+        const cell = (day.hours && day.hours[hour]) || { requests: 0, tokens: 0, costUsd: 0 };
+        const value = cell.requests || 0;
+        const intensity = max > 0 ? value / max : 0;
+        const td = node("td");
+        if (value > 0) {
+          td.style.background = `rgba(139, 92, 246, ${(0.14 + intensity * 0.74).toFixed(3)})`;
+          if (intensity > 0.55) td.dataset.level = "1";
+        }
+        const hh = String(hour).padStart(2, "0");
+        const label = `${day.day} ${hh}:00 UTC · ${fmtInt(value)} requests · ${fmtCompact(
+          cell.tokens,
+        )} tokens · ${fmtUsd(cell.costUsd)}`;
+        td.title = label;
+        td.append(node("span", "visually-hidden", label));
+        row.append(td);
+      }
+      tbody.append(row);
+    }
+    table.append(thead, tbody);
+    wrap.append(table);
+    const stats = $("liveHeatmapStats");
+    if (stats) {
+      stats.textContent = "";
+      const busiestDay = dayTotals.reduce(
+        (best, day) => (day.requests > best.requests ? day : best),
+        dayTotals[0] || { day: days[0].day, requests: 0 },
+      );
+      let peakHour = 0;
+      for (let hour = 1; hour < 24; hour += 1) {
+        if (hourTotals[hour] > hourTotals[peakHour]) peakHour = hour;
+      }
+      const addStat = (label, value) => {
+        const item = node("div", "v2-heatmap-stat");
+        item.append(node("span", null, label), node("strong", null, value));
+        stats.append(item);
+      };
+      addStat("Busiest day", `${liveShortDay(busiestDay.day)} · ${fmtInt(busiestDay.requests)}`);
+      addStat(
+        "Peak hour",
+        `${String(peakHour).padStart(2, "0")}:00 UTC · ${fmtInt(hourTotals[peakHour])}`,
+      );
+      addStat("7d tokens", fmtCompact(totalTokens));
+    }
+  }
+
+  function renderLiveSessions(data) {
+    const wrap = $("liveTopSessions");
+    if (!wrap) return;
+    const live = data.live || {};
+    const sessions = Array.isArray(live.topSessions7d) ? live.topSessions7d : [];
+    const hide = state.live.hideSessions;
+    wrap.textContent = "";
+    if (!sessions.length) {
+      wrap.append(node("div", "v2-live-empty", "No sessions in the last 7 days."));
+      return;
+    }
+    const table = node("table");
+    table.append(
+      node(
+        "caption",
+        "visually-hidden",
+        "Top sessions by reported cost in the last seven days. Session titles follow the local privacy toggle.",
+      ),
+    );
+    const thead = node("thead");
+    const headRow = node("tr");
+    for (const [label, className] of [
+      ["Session", ""],
+      ["Req", "num"],
+      ["Tokens", "num"],
+      ["Cost", "num"],
+    ]) {
+      const th = node("th", className, label);
+      th.scope = "col";
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = node("tbody");
+    sessions.slice(0, 7).forEach((session, index) => {
+      const row = node("tr");
+      const name = node("td");
+      const title = hide ? `Session ${index + 1}` : session.title || "Untitled session";
+      name.append(node("span", "title", title));
+      if (session.modelLabel || session.model) {
+        name.append(node("span", "model", session.modelLabel || session.model));
+      }
+      if (!hide && session.title) name.title = session.title;
+      row.append(
+        name,
+        node("td", "num", fmtInt(session.requests)),
+        node("td", "num", fmtCompact(session.tokens)),
+        node("td", "num", fmtUsd(session.costUsd)),
+      );
+      tbody.append(row);
+    });
+    table.append(thead, tbody);
+    wrap.append(table);
   }
 
   function renderLiveTicker(data) {
@@ -1075,6 +1246,8 @@
     if (navCount) navCount.textContent = fmtCompact(one.requests);
 
     renderLivePulse(live);
+    renderLiveHeatmap(live);
+    renderLiveSessions(data);
     renderLiveTicker(data);
     renderLiveAge();
   }
@@ -1110,7 +1283,10 @@
       toggle.addEventListener("change", () => {
         state.live.hideSessions = toggle.checked;
         writeLocal("oc-live-hide-sessions", toggle.checked ? "1" : "0");
-        if (state.data) renderLiveTicker(state.data);
+        if (state.data) {
+          renderLiveTicker(state.data);
+          renderLiveSessions(state.data);
+        }
       });
     }
     setInterval(renderLiveAge, 1000);

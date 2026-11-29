@@ -2642,6 +2642,7 @@ function buildData() {
         costUsd: 0,
         lastAt: row.t,
         model: row.model,
+        modelLabel: prettyModel(row.model),
       };
       sessionRollup.set(row.sid, entry);
     }
@@ -2650,6 +2651,7 @@ function buildData() {
     entry.costUsd += row.costUsd;
     entry.lastAt = Math.max(entry.lastAt, row.t);
     entry.model = row.model;
+    entry.modelLabel = prettyModel(row.model);
   }
   const topSessions7d = [...sessionRollup.values()]
     .sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens)
