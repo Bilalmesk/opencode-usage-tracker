@@ -31,6 +31,11 @@
       syncAt: 0,
       lastSeenT: null,
       hideSessions: true,
+      rules: null,
+      alerts: [],
+      readAt: 0,
+      notify: false,
+      alertSignature: "",
     },
   };
 
@@ -251,6 +256,25 @@
         label: `Switch to ${state.theme === "dark" ? "light" : "dark"} mode`,
         hint: "theme",
         run: () => setTheme(state.theme === "dark" ? "light" : "dark"),
+      },
+      {
+        label: "Open notifications",
+        hint: "alerts",
+        run: () => {
+          setView("live");
+          openLiveAlerts();
+        },
+      },
+      {
+        label: state.live.hideSessions ? "Show session names in Live" : "Hide session names in Live",
+        hint: "privacy",
+        run: () => {
+          state.live.hideSessions = !state.live.hideSessions;
+          writeLocal("oc-live-hide-sessions", state.live.hideSessions ? "1" : "0");
+          const toggle = $("liveHideSessions");
+          if (toggle) toggle.checked = state.live.hideSessions;
+          if (state.data) renderLiveTicker(state.data);
+        },
       },
       { label: "Download free CSV", hint: "csv", run: () => (location.href = "/api/export.csv") },
       { label: "Download Go CSV", hint: "csv", run: () => (location.href = "/api/export-go.csv") },
@@ -1092,6 +1116,462 @@
     setInterval(renderLiveAge, 1000);
   }
 
+  /* ---------------- Live alerts ---------------- */
+
+  const ALERT_COOLDOWN_MS = 30 * 60_000;
+  const ALERT_MAX = 50;
+  const SEVERITY_RANK = { info: 0, warn: 1, critical: 2 };
+  const LIVE_RULE_DEFAULTS = {
+    free: { enabled: true, warn: 80 },
+    go5h: { enabled: true, warn: 80 },
+    goWeek: { enabled: true, warn: 80 },
+    goMonth: { enabled: true, warn: 80 },
+    sync: { enabled: true },
+    spike: { enabled: true, warn: 2 },
+  };
+  const LIVE_RULE_INPUTS = {
+    free: { toggle: "ruleFree", warn: "ruleFreeWarn" },
+    go5h: { toggle: "ruleGo5h", warn: "ruleGo5hWarn" },
+    goWeek: { toggle: "ruleGoWeek", warn: "ruleGoWeekWarn" },
+    goMonth: { toggle: "ruleGoMonth", warn: "ruleGoMonthWarn" },
+    sync: { toggle: "ruleSync" },
+    spike: { toggle: "ruleSpike", warn: "ruleSpikeWarn" },
+  };
+
+  function loadLiveRules() {
+    let saved = {};
+    try {
+      saved = JSON.parse(readLocal("oc-live-rules", "{}"));
+    } catch {
+      saved = {};
+    }
+    if (!saved || typeof saved !== "object") saved = {};
+    const rules = {};
+    for (const [id, def] of Object.entries(LIVE_RULE_DEFAULTS)) {
+      const raw = saved[id] && typeof saved[id] === "object" ? saved[id] : {};
+      rules[id] = { ...def };
+      if (typeof raw.enabled === "boolean") rules[id].enabled = raw.enabled;
+      if (def.warn != null && Number.isFinite(Number(raw.warn)) && Number(raw.warn) > 0) {
+        rules[id].warn = Number(raw.warn);
+      }
+    }
+    return rules;
+  }
+
+  function loadLiveAlerts() {
+    try {
+      const raw = JSON.parse(readLocal("oc-live-alerts", "[]"));
+      if (Array.isArray(raw)) {
+        return raw
+          .filter((alert) => alert && alert.id && alert.rule && Number.isFinite(Number(alert.at)))
+          .slice(0, ALERT_MAX);
+      }
+    } catch {
+      /* corrupt storage */
+    }
+    return [];
+  }
+
+  function saveLiveRules() {
+    writeLocal("oc-live-rules", JSON.stringify(state.live.rules));
+  }
+
+  function saveLiveAlerts() {
+    writeLocal("oc-live-alerts", JSON.stringify(state.live.alerts.slice(0, ALERT_MAX)));
+  }
+
+  function liveUnreadCount() {
+    return state.live.alerts.filter((alert) => Number(alert.at) > state.live.readAt).length;
+  }
+
+  function liveAlertAge(at) {
+    const seconds = Math.max(0, Math.round((Date.now() - Number(at)) / 1000));
+    if (seconds < 60) return `${seconds}s ago`;
+    return `${fmtDuration(Date.now() - Number(at))} ago`;
+  }
+
+  function renderLiveAlerts() {
+    const list = $("liveAlertsList");
+    const badge = $("liveBellCount");
+    const bell = $("liveBell");
+    const sub = $("liveAlertSub");
+    if (!list || !badge) return;
+    const alerts = state.live.alerts;
+    const unread = liveUnreadCount();
+    badge.hidden = unread === 0;
+    badge.textContent = unread > 9 ? "9+" : String(unread);
+    if (bell) {
+      bell.setAttribute(
+        "aria-label",
+        unread ? `Notifications, ${unread} unread` : "Notifications, no unread alerts",
+      );
+    }
+    if (sub) sub.textContent = alerts.length ? `${alerts.length} total · ${unread} unread` : "No alerts yet";
+    const panel = $("liveAlerts");
+    const signature = `${alerts.length}|${state.live.readAt}|${alerts[0] ? alerts[0].id : ""}|${
+      panel ? panel.hidden : "missing"
+    }`;
+    if (signature === state.live.alertSignature) return;
+    state.live.alertSignature = signature;
+    list.textContent = "";
+    if (!alerts.length) {
+      list.append(
+        node("div", "v2-bell-empty", "No alerts yet. Quota, sync, and spike rules post here."),
+      );
+      return;
+    }
+    for (const alert of alerts.slice(0, 20)) {
+      const item = node("div", `v2-bell-item ${alert.severity || "info"}`);
+      if (Number(alert.at) > state.live.readAt) item.classList.add("unread");
+      const dot = node("span", "dot");
+      const body = node("div");
+      body.append(node("strong", null, alert.title || "Alert"), node("p", null, alert.body || ""));
+      const time = node("time", null, liveAlertAge(alert.at));
+      body.append(time);
+      const open = node("button", "btn", "Open");
+      open.type = "button";
+      open.dataset.viewJump = alert.view || "live";
+      if (alert.scroll) open.dataset.scroll = alert.scroll;
+      item.append(dot, body, open);
+      list.append(item);
+    }
+  }
+
+  function renderLiveRules() {
+    const rules = state.live.rules;
+    if (!rules) return;
+    for (const [id, inputs] of Object.entries(LIVE_RULE_INPUTS)) {
+      const rule = rules[id];
+      const toggle = $(inputs.toggle);
+      const warn = inputs.warn ? $(inputs.warn) : null;
+      if (toggle) toggle.checked = rule.enabled;
+      if (warn) {
+        warn.value = String(rule.warn);
+        warn.disabled = !rule.enabled;
+      }
+    }
+    const pill = $("liveRuleState");
+    if (pill) {
+      const total = Object.keys(LIVE_RULE_DEFAULTS).length;
+      const armed = Object.values(rules).filter((rule) => rule.enabled).length;
+      pill.textContent = armed === 0 ? "Paused" : armed === total ? "Armed" : `Armed · ${armed}/${total}`;
+    }
+  }
+
+  function fireLiveAlert(fresh, rule, severity, title, body, action) {
+    const now = Date.now();
+    const previous = state.live.alerts.find((alert) => alert.rule === rule);
+    if (previous) {
+      const rank = SEVERITY_RANK[severity] || 0;
+      const previousRank = SEVERITY_RANK[previous.severity] || 0;
+      if (now - Number(previous.at) < ALERT_COOLDOWN_MS && rank <= previousRank) return;
+    }
+    const alert = {
+      id: `${rule}-${now}`,
+      rule,
+      severity,
+      title,
+      body,
+      at: now,
+      view: (action && action.view) || "live",
+      scroll: (action && action.scroll) || null,
+    };
+    state.live.alerts.unshift(alert);
+    fresh.push(alert);
+  }
+
+  function announceLiveAlerts(fresh) {
+    const announcer = $("liveAnnouncer");
+    if (!announcer || !fresh.length) return;
+    const first = fresh[0];
+    announcer.textContent =
+      fresh.length === 1
+        ? `${first.title}. ${first.body}`
+        : `${first.title}. ${fresh.length - 1} more notification${fresh.length === 2 ? "" : "s"}.`;
+  }
+
+  function sendBrowserNotifications(fresh) {
+    if (!state.live.notify || !("Notification" in window)) return;
+    if (Notification.permission !== "granted") return;
+    for (const alert of fresh.slice(0, 3)) {
+      try {
+        new Notification(alert.title, {
+          body: alert.body,
+          tag: `oc-live-${alert.rule}`,
+        });
+      } catch {
+        /* browser refused the notification */
+      }
+    }
+  }
+
+  function evaluateLiveAlerts(data) {
+    const rules = state.live.rules;
+    const live = data && data.live;
+    if (!rules || !live) return;
+    const inputs = live.alertInputs || {};
+    const fresh = [];
+    const now = Date.now();
+
+    if (rules.free.enabled) {
+      const limit = Number(inputs.freeInferredLimit) || 512;
+      const used = Math.max(0, Number(inputs.freeServerRequests) || 0);
+      const headroom = Math.max(0, Number(inputs.freeHeadroom) || 0);
+      const percent = limit > 0 ? (used / limit) * 100 : 0;
+      const eta = Number(inputs.freeEtaMs);
+      const etaText = Number.isFinite(eta) && eta > 0 ? ` Projected to hit the boundary in ${fmtDuration(eta)}.` : "";
+      if (data.meta && data.meta.status === "limited") {
+        fireLiveAlert(
+          fresh,
+          "free",
+          "critical",
+          "Free tier is refused",
+          `The server observed ${fmtInt(used)} free requests in the current 24h window. Other plans are unaffected.${etaText}`,
+          { view: "free", scroll: "quotaLabPanel" },
+        );
+      } else if (percent >= 95) {
+        fireLiveAlert(
+          fresh,
+          "free",
+          "critical",
+          "Free boundary almost certainly reached",
+          `${fmtInt(used)} of the inferred ${fmtInt(limit)} requests used · at most ${fmtInt(
+            headroom,
+          )} left. This is an inference, not an official quota.${etaText}`,
+          { view: "free", scroll: "quotaLabPanel" },
+        );
+      } else if (percent >= rules.free.warn) {
+        fireLiveAlert(
+          fresh,
+          "free",
+          "warn",
+          "Free window is approaching the inferred boundary",
+          `${fmtInt(used)} of the inferred ${fmtInt(limit)} requests used · ${fmtInt(
+            headroom,
+          )} headroom at most. This is an inference, not an official quota.${etaText}`,
+          { view: "free", scroll: "quotaLabPanel" },
+        );
+      }
+    }
+
+    const meters = inputs.goMeters || {};
+    const goRules = [
+      ["fiveHour", "go5h", "5-hour"],
+      ["week", "goWeek", "week"],
+      ["month", "goMonth", "month"],
+    ];
+    for (const [key, ruleId, label] of goRules) {
+      const rule = rules[ruleId];
+      const meter = meters[key];
+      if (!rule || !rule.enabled || !meter || meter.percent == null) continue;
+      const percent = Number(meter.percent);
+      if (!Number.isFinite(percent)) continue;
+      const critical = percent >= 95;
+      if (!critical && percent < rule.warn) continue;
+      const resetsAt = meter.resetsAt ? Date.parse(meter.resetsAt) : NaN;
+      const reset = Number.isFinite(resetsAt) ? ` Resets in ${fmtDuration(resetsAt - now)}.` : "";
+      fireLiveAlert(
+        fresh,
+        ruleId,
+        critical ? "critical" : "warn",
+        `Go ${label} meter ${critical ? "near limit" : "warning"}`,
+        `${fmtUsd(meter.usedUsd)} of ${fmtUsd(meter.limitUsd)} used (${fmtPct(percent)}).${reset}`,
+        { view: "go" },
+      );
+    }
+
+    if (rules.sync.enabled) {
+      const errors = [inputs.syncError, inputs.goError].filter(Boolean);
+      if (errors.length) {
+        fireLiveAlert(
+          fresh,
+          "sync",
+          "critical",
+          "Console sync needs attention",
+          errors.join(" "),
+          { view: "console" },
+        );
+      }
+    }
+
+    if (rules.spike.enabled && inputs.spikeActive) {
+      const spike = data.insights && data.insights.spike;
+      const ratio = spike ? Number(spike.requestRatio) : NaN;
+      if (Number.isFinite(ratio) && ratio >= rules.spike.warn && spike.today && spike.previous7dAverage) {
+        fireLiveAlert(
+          fresh,
+          "spike",
+          "warn",
+          "Usage spike detected",
+          `${fmtInt(spike.today.requests)} requests today vs ${fmtInt(
+            spike.previous7dAverage.requests,
+          )} average (${ratio.toFixed(1)}×).`,
+          { view: "overview" },
+        );
+      }
+    }
+
+    if (fresh.length) {
+      state.live.alerts = state.live.alerts.slice(0, ALERT_MAX);
+      saveLiveAlerts();
+      announceLiveAlerts(fresh);
+      sendBrowserNotifications(fresh);
+    }
+    renderLiveAlerts();
+  }
+
+  function initLiveRules() {
+    state.live.rules = loadLiveRules();
+    const persist = () => {
+      saveLiveRules();
+      renderLiveRules();
+      if (state.data) evaluateLiveAlerts(state.data);
+    };
+    for (const [id, inputs] of Object.entries(LIVE_RULE_INPUTS)) {
+      const toggle = $(inputs.toggle);
+      const warn = inputs.warn ? $(inputs.warn) : null;
+      if (toggle) {
+        toggle.addEventListener("change", () => {
+          state.live.rules[id].enabled = toggle.checked;
+          if (warn) warn.disabled = !toggle.checked;
+          persist();
+        });
+      }
+      if (warn) {
+        warn.addEventListener("change", () => {
+          const def = LIVE_RULE_DEFAULTS[id];
+          const min = id === "spike" ? 1.1 : 1;
+          const max = id === "spike" ? 20 : 99;
+          let value = Number(warn.value);
+          if (!Number.isFinite(value)) value = def.warn;
+          value = Math.min(max, Math.max(min, value));
+          warn.value = String(value);
+          state.live.rules[id].warn = value;
+          persist();
+        });
+      }
+    }
+    renderLiveRules();
+  }
+
+  function updateNotifyButton() {
+    const button = $("liveNotifyBtn");
+    if (!button) return;
+    if (!("Notification" in window)) {
+      button.textContent = "Browser alerts unsupported";
+      button.disabled = true;
+      return;
+    }
+    const permission = Notification.permission;
+    button.disabled = permission === "denied";
+    if (permission === "denied") button.textContent = "Browser alerts blocked";
+    else if (permission === "granted" && state.live.notify) button.textContent = "Browser alerts on";
+    else button.textContent = "Enable browser alerts";
+  }
+
+  async function toggleBrowserAlerts() {
+    if (!("Notification" in window)) return;
+    if (Notification.permission === "default") {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        updateNotifyButton();
+        return;
+      }
+    }
+    if (Notification.permission !== "granted") {
+      updateNotifyButton();
+      return;
+    }
+    state.live.notify = !state.live.notify;
+    writeLocal("oc-live-notify", state.live.notify ? "1" : "0");
+    updateNotifyButton();
+    if (state.live.notify) {
+      try {
+        new Notification("Browser alerts enabled", {
+          body: "Quota, sync, and spike alerts will appear here while this page is open.",
+          tag: "oc-live-enabled",
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function markLiveAlertsRead() {
+    state.live.readAt = Date.now();
+    writeLocal("oc-live-read", String(state.live.readAt));
+    renderLiveAlerts();
+  }
+
+  function closeLiveAlerts({ restoreFocus = true } = {}) {
+    const panel = $("liveAlerts");
+    const bell = $("liveBell");
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    if (bell) {
+      bell.setAttribute("aria-expanded", "false");
+      if (restoreFocus) bell.focus({ preventScroll: true });
+    }
+    state.live.alertSignature = "";
+    renderLiveAlerts();
+  }
+
+  function openLiveAlerts() {
+    const panel = $("liveAlerts");
+    const bell = $("liveBell");
+    if (!panel) return;
+    panel.hidden = false;
+    if (bell) bell.setAttribute("aria-expanded", "true");
+    markLiveAlertsRead();
+    const close = $("liveAlertsClose");
+    if (close) close.focus({ preventScroll: true });
+  }
+
+  function initLiveAlerts() {
+    state.live.alerts = loadLiveAlerts();
+    state.live.readAt = Number(readLocal("oc-live-read", "0")) || 0;
+    state.live.notify = readLocal("oc-live-notify", "0") === "1";
+    initLiveRules();
+    const bell = $("liveBell");
+    const panel = $("liveAlerts");
+    const close = $("liveAlertsClose");
+    if (bell) {
+      bell.addEventListener("click", () => {
+        if (panel && panel.hidden) openLiveAlerts();
+        else closeLiveAlerts();
+      });
+    }
+    if (close) close.addEventListener("click", () => closeLiveAlerts());
+    document.addEventListener("click", (event) => {
+      if (!panel || panel.hidden) return;
+      if (panel.contains(event.target) || (bell && bell.contains(event.target))) return;
+      closeLiveAlerts({ restoreFocus: false });
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && panel && !panel.hidden) closeLiveAlerts();
+    });
+    if (panel) {
+      panel.addEventListener("click", (event) => {
+        if (event.target.closest("[data-view-jump]")) closeLiveAlerts({ restoreFocus: false });
+      });
+    }
+    const markRead = $("liveMarkRead");
+    if (markRead) markRead.addEventListener("click", markLiveAlertsRead);
+    const clear = $("liveClearAlerts");
+    if (clear) {
+      clear.addEventListener("click", () => {
+        state.live.alerts = [];
+        saveLiveAlerts();
+        state.live.alertSignature = "";
+        renderLiveAlerts();
+      });
+    }
+    const notify = $("liveNotifyBtn");
+    if (notify) notify.addEventListener("click", toggleBrowserAlerts);
+    updateNotifyButton();
+    renderLiveAlerts();
+  }
+
   /* ---------------- Nav state ---------------- */
 
   function renderNav(data) {
@@ -1122,6 +1602,8 @@
     renderNav(data);
     renderOverview(data);
     renderLive(data);
+    evaluateLiveAlerts(data);
+    renderLiveAlerts();
   }
 
   /* ---------------- Wiring ---------------- */
@@ -1168,6 +1650,7 @@
     initThemeButton();
     initSyncButton();
     initLivePrivacy();
+    initLiveAlerts();
     initLiveStream();
   }
 

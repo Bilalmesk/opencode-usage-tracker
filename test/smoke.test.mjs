@@ -169,6 +169,13 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.match(dashboard.text, /id="liveHideSessions" checked/);
   assert.match(dashboard.text, /data-view="live"/);
   assert.match(dashboard.text, /id="liveAnnouncer"[^>]*aria-live="polite"/);
+  assert.match(dashboard.text, /id="liveBell"/);
+  assert.match(dashboard.text, /id="liveAlerts"/);
+  assert.match(dashboard.text, /id="liveRules"/);
+  assert.match(dashboard.text, /id="ruleFreeWarn"/);
+  assert.match(dashboard.text, /id="ruleGoMonth"/);
+  assert.match(dashboard.text, /id="ruleSpikeWarn"/);
+  assert.match(dashboard.text, /id="liveNotifyBtn"/);
   assert.doesNotMatch(dashboard.text, /undefined is not a function/);
 
   const palette = await get(server.port, "/palette.js");
