@@ -3,9 +3,10 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const VIEWS = ["overview", "free", "go", "providers", "history", "console"];
+  const VIEWS = ["overview", "live", "free", "go", "providers", "history", "console"];
   const VIEW_LABELS = {
     overview: "Overview",
+    live: "Live control room",
     free: "Free tier",
     go: "Go plan",
     providers: "Providers",
@@ -25,7 +26,30 @@
     data: null,
     commandIndex: 0,
     commands: [],
+    live: {
+      lastPayloadAt: 0,
+      syncAt: 0,
+      lastSeenT: null,
+      hideSessions: true,
+    },
   };
+
+  function readLocal(key, fallback) {
+    try {
+      const value = localStorage.getItem(key);
+      return value == null ? fallback : value;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeLocal(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* private mode */
+    }
+  }
 
   const fmtInt = (v) => new Intl.NumberFormat().format(Math.round(Number(v) || 0));
   const fmtCompact = (v) =>
@@ -109,7 +133,7 @@
   /* ---------------- Views ---------------- */
 
   function availableViews() {
-    const views = new Set(["overview", "free", "history", "console"]);
+    const views = new Set(["overview", "live", "free", "history", "console"]);
     if (state.data && state.data.go && state.data.go.detected) views.add("go");
     if (state.data && state.data.all && state.data.all.detected) {
       const all = state.data.all;
@@ -146,6 +170,7 @@
       if (location.hash !== hash) history.replaceState(null, "", hash);
     }
     if (view === "overview" && state.data) renderOverview(state.data);
+    if (view === "live" && state.data) renderLive(state.data);
   }
 
   function initView() {
@@ -158,7 +183,14 @@
 
     document.addEventListener("click", (event) => {
       const jump = event.target.closest("[data-view-jump]");
-      if (jump) setView(jump.dataset.viewJump);
+      if (!jump) return;
+      setView(jump.dataset.viewJump);
+      if (jump.dataset.scroll) {
+        const target = $(jump.dataset.scroll);
+        if (target) {
+          setTimeout(() => target.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+        }
+      }
     });
 
     const fromHash = () => {
@@ -325,18 +357,38 @@
     window.ocSseConnected = next === "live";
     window.ocSseState = next;
     const label = $("liveState");
+    const dot = $("liveDot");
+    const sub = $("liveStateSub");
+    const note = $("liveStreamNote");
+    const text =
+      next === "live"
+        ? "Live"
+        : next === "reconnecting"
+          ? "Reconnecting"
+          : next === "paused"
+            ? "Paused"
+            : next === "fallback"
+              ? "Polling fallback"
+              : "Connecting";
     if (label) {
       label.dataset.state = next;
-      label.textContent =
+      label.textContent = text;
+    }
+    if (dot) dot.dataset.state = next;
+    if (sub) {
+      sub.textContent =
         next === "live"
-          ? "Live"
+          ? "streaming snapshots from the local server"
           : next === "reconnecting"
-            ? "Reconnecting"
+            ? "stream dropped · retrying in 5s"
             : next === "paused"
-              ? "Paused"
+              ? "tab hidden · stream resumes when visible"
               : next === "fallback"
-                ? "Polling fallback"
-                : "Connecting";
+                ? "EventSource unavailable · polling /api/usage"
+                : "waiting for the first live event";
+    }
+    if (note) {
+      note.textContent = next === "live" ? "SSE /api/events" : next === "fallback" ? "polling fallback" : "SSE retrying";
     }
     document.dispatchEvent(new CustomEvent("oc-live-state", { detail: next }));
   }
@@ -778,6 +830,268 @@
     renderTopProviders(data);
   }
 
+  /* ---------------- Live control room ---------------- */
+
+  function setText(id, text) {
+    const el = $(id);
+    if (el) el.textContent = text;
+  }
+
+  function liveMinuteLabel(iso) {
+    const date = new Date(iso);
+    return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+  }
+
+  function livePulseSvg(live) {
+    const minutes = Array.isArray(live.minutes) ? live.minutes : [];
+    if (!minutes.length) return "";
+    const width = 760;
+    const height = 196;
+    const padL = 36;
+    const padR = 10;
+    const padT = 14;
+    const padB = 24;
+    const innerW = width - padL - padR;
+    const innerH = height - padT - padB;
+    const maxReq = Math.max(1, ...minutes.map((minute) => minute.requests || 0));
+    const maxTok = Math.max(1, ...minutes.map((minute) => minute.tokens || 0));
+    const gap = 2;
+    const barW = Math.max(2, (innerW - gap * (minutes.length - 1)) / minutes.length);
+    let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Requests and tokens per minute for the last 60 minutes" aria-describedby="livePulseNote">`;
+    for (let i = 0; i <= 3; i += 1) {
+      const y = padT + (innerH * i) / 3;
+      svg += `<line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="${gridColor()}" />`;
+      svg += `<text x="${padL - 7}" y="${y + 3}" fill="${axisColor()}" font-size="9" text-anchor="end">${Math.round(
+        (maxReq * (3 - i)) / 3,
+      )}</text>`;
+    }
+    minutes.forEach((minute, index) => {
+      const x = padL + index * (barW + gap);
+      const value = minute.requests || 0;
+      const barH = value > 0 ? Math.max(2, (value / maxReq) * innerH) : 0;
+      if (barH > 0) {
+        svg += `<rect x="${x.toFixed(1)}" y="${(padT + innerH - barH).toFixed(1)}" width="${barW.toFixed(
+          1,
+        )}" height="${barH.toFixed(1)}" rx="1.5" fill="url(#liveBar)"><title>${liveMinuteLabel(
+          minute.at,
+        )} UTC · ${fmtInt(value)} requests · ${fmtCompact(minute.tokens)} tokens · ${fmtUsd(
+          minute.costUsd,
+        )}</title></rect>`;
+      }
+      if (minute.refusals > 0) {
+        svg += `<circle cx="${(x + barW / 2).toFixed(1)}" cy="${padT + 1}" r="3.2" fill="#fb7185"><title>${liveMinuteLabel(
+          minute.at,
+        )} UTC · ${fmtInt(minute.refusals)} free refusal${minute.refusals === 1 ? "" : "s"}</title></circle>`;
+      }
+    });
+    if (maxTok > 0) {
+      const points = minutes
+        .map((minute, index) => {
+          const x = padL + index * (barW + gap) + barW / 2;
+          const y = padT + innerH - ((minute.tokens || 0) / maxTok) * (innerH - 8);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(" ");
+      svg += `<polyline points="${points}" fill="none" stroke="#22d3ee" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" opacity="0.9" />`;
+    }
+    for (const index of [0, 15, 30, 45, 59]) {
+      if (!minutes[index]) continue;
+      const x = padL + index * (barW + gap) + barW / 2;
+      svg += `<text x="${x.toFixed(1)}" y="${height - 7}" fill="${axisColor()}" font-size="9" text-anchor="middle">${liveMinuteLabel(
+        minutes[index].at,
+      )}</text>`;
+    }
+    svg += `<defs><linearGradient id="liveBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a78bfa" /><stop offset="1" stop-color="#6d3ef0" /></linearGradient></defs></svg>`;
+    return svg;
+  }
+
+  function renderLivePulse(live) {
+    const wrap = $("livePulseChart");
+    if (!wrap) return;
+    const minutes = Array.isArray(live.minutes) ? live.minutes : [];
+    if (!minutes.length) {
+      wrap.textContent = "";
+      wrap.append(node("div", "v2-live-empty", "Waiting for the first minute of activity."));
+      return;
+    }
+    wrap.innerHTML = livePulseSvg(live);
+    const totalRequests = minutes.reduce((sum, minute) => sum + (minute.requests || 0), 0);
+    const totalTokens = minutes.reduce((sum, minute) => sum + (minute.tokens || 0), 0);
+    const totalRefusals = minutes.reduce((sum, minute) => sum + (minute.refusals || 0), 0);
+    const note = $("livePulseNote");
+    if (note) {
+      note.textContent = totalRequests
+        ? `Last 60m · ${fmtInt(totalRequests)} requests · ${fmtCompact(totalTokens)} tokens${
+            totalRefusals ? ` · ${fmtInt(totalRefusals)} refusal${totalRefusals === 1 ? "" : "s"}` : ""
+          }. The cyan line is tokens on its own scale.`
+        : "No requests in the last 60 minutes.";
+    }
+  }
+
+  function renderLiveTicker(data) {
+    const wrap = $("liveTicker");
+    if (!wrap) return;
+    const live = data.live || {};
+    const rows = Array.isArray(live.recentRequests) ? [...live.recentRequests].reverse() : [];
+    const hide = state.live.hideSessions;
+    wrap.textContent = "";
+    if (!rows.length) {
+      wrap.append(node("div", "v2-live-empty", "No requests recorded in the last 24 hours."));
+      setText("liveTickerSub", "Metadata only · prompts and tool content never appear here.");
+      return;
+    }
+    const cutoff = state.live.lastSeenT;
+    const table = node("table", "v2-ticker-table");
+    table.append(
+      node(
+        "caption",
+        "visually-hidden",
+        `Most recent ${rows.length} requests. Prompts and tool content are not shown.`,
+      ),
+    );
+    const thead = node("thead");
+    const headRow = node("tr");
+    const columns = [
+      ["Time", ""],
+      ["Plan", ""],
+      ["Model", "col-model"],
+      ["Tokens", "num"],
+      ["Cost", "num"],
+      ["Session", "col-session"],
+    ];
+    for (const [label, className] of columns) {
+      const th = node("th", className, label);
+      th.scope = "col";
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = node("tbody");
+    for (const row of rows) {
+      const tr = node("tr");
+      if (cutoff != null && row.t > cutoff) tr.classList.add("new");
+      const time = node("td", "t", new Date(row.t).toLocaleTimeString([], { hour12: false }));
+      const planCell = node("td");
+      const plan = node("div", "plan");
+      const dot = node("span", "dot");
+      dot.style.background = providerColor({ kind: row.kind, provider: row.provider });
+      plan.append(dot, node("span", null, row.kind === "external" ? row.providerName : row.plan || row.providerName));
+      planCell.append(plan);
+      const model = node("td", "model col-model", row.modelLabel || row.model || "Unknown model");
+      const tokens = node("td", "num", fmtCompact(row.tokens));
+      const cost = node("td", "num", fmtUsd(row.costUsd));
+      const sessionText = row.sessionId
+        ? hide
+          ? "Hidden"
+          : row.sessionTitle || "Untitled session"
+        : "Unattributed";
+      const session = node("td", "sess col-session", sessionText);
+      if (!hide && row.sessionTitle) session.title = row.sessionTitle;
+      tr.append(time, planCell, model, tokens, cost, session);
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    wrap.append(table);
+    state.live.lastSeenT = rows[0].t;
+    setText(
+      "liveTickerSub",
+      hide
+        ? `Metadata only · ${fmtInt(rows.length)} recent requests · session names hidden.`
+        : `Metadata only · ${fmtInt(rows.length)} recent requests · session names visible locally.`,
+    );
+  }
+
+  function renderLive(data) {
+    const live = data && data.live;
+    const section = $("liveSection");
+    if (!section) return;
+    if (!live) {
+      for (const id of [
+        "liveReqMin",
+        "liveTokMin",
+        "liveCostHour",
+        "liveActive",
+        "liveFiveMinReq",
+        "liveFiveMinTok",
+        "liveRefusals1h",
+        "liveLastModel",
+      ]) {
+        setText(id, "–");
+      }
+      setText("liveReqMinSub", "live snapshot unavailable");
+      return;
+    }
+    state.live.lastPayloadAt = Date.now();
+    state.live.syncAt = live.sync && live.sync.lastSyncAt ? Date.parse(live.sync.lastSyncAt) : 0;
+    state.live.syncConfigured = Boolean(live.sync && live.sync.configured);
+    const rates = live.rates || {};
+    const one = rates.last1m || { requests: 0, tokens: 0, costUsd: 0 };
+    const five = rates.last5m || { requests: 0, tokens: 0, costUsd: 0 };
+    const fifteen = rates.last15m || { requests: 0, tokens: 0, costUsd: 0 };
+    const hour = rates.last1h || { requests: 0, tokens: 0, costUsd: 0 };
+
+    setText("liveReqMin", fmtInt(one.requests));
+    setText("liveReqMinSub", `5m ${fmtInt(five.requests)} · 15m ${fmtInt(fifteen.requests)} requests`);
+    setText("liveTokMin", fmtCompact(one.tokens));
+    setText("liveTokMinSub", `5m ${fmtCompact(five.tokens)} · 1h ${fmtCompact(hour.tokens)} tokens`);
+    setText("liveCostHour", fmtUsd(hour.costUsd));
+    setText("liveCostHourSub", `15m ${fmtUsd(fifteen.costUsd)} · reported cost, Go covered`);
+    setText("liveActive", fmtInt(live.activeSessions || 0));
+    setText(
+      "liveActiveSub",
+      `${fmtInt(fifteen.requests)} requests in the last 15m · ${
+        live.sync && live.sync.error ? "Console error" : "sync healthy"
+      }`,
+    );
+    setText("liveFiveMinReq", fmtInt(five.requests));
+    setText("liveFiveMinTok", fmtCompact(five.tokens));
+    setText("liveRefusals1h", fmtInt(hour.refusals || 0));
+    const last = (live.recentRequests || [])[live.recentRequests.length - 1];
+    setText("liveLastModel", last ? last.modelLabel || last.model || "–" : "–");
+    const navCount = $("v2LiveCount");
+    if (navCount) navCount.textContent = fmtCompact(one.requests);
+
+    renderLivePulse(live);
+    renderLiveTicker(data);
+    renderLiveAge();
+  }
+
+  function renderLiveAge() {
+    const age = $("liveAge");
+    if (age) {
+      if (!state.live.lastPayloadAt) {
+        age.textContent = "–";
+      } else {
+        const seconds = Math.max(0, Math.round((Date.now() - state.live.lastPayloadAt) / 1000));
+        age.textContent = seconds < 2 ? "just now" : `${seconds}s ago`;
+        age.style.color = seconds > 20 ? "var(--v2-amber)" : "";
+      }
+    }
+    const sync = $("liveSyncAge");
+    if (!sync) return;
+    if (state.live.syncAt) {
+      sync.textContent = `${fmtDuration(Date.now() - state.live.syncAt)} ago`;
+    } else if (state.live.syncConfigured === false) {
+      sync.textContent = "not configured";
+    } else {
+      sync.textContent = "never";
+    }
+  }
+
+  function initLivePrivacy() {
+    const saved = readLocal("oc-live-hide-sessions", "1");
+    state.live.hideSessions = saved !== "0";
+    const toggle = $("liveHideSessions");
+    if (toggle) {
+      toggle.checked = state.live.hideSessions;
+      toggle.addEventListener("change", () => {
+        state.live.hideSessions = toggle.checked;
+        writeLocal("oc-live-hide-sessions", toggle.checked ? "1" : "0");
+        if (state.data) renderLiveTicker(state.data);
+      });
+    }
+    setInterval(renderLiveAge, 1000);
+  }
+
   /* ---------------- Nav state ---------------- */
 
   function renderNav(data) {
@@ -807,6 +1121,7 @@
     state.data = data;
     renderNav(data);
     renderOverview(data);
+    renderLive(data);
   }
 
   /* ---------------- Wiring ---------------- */
@@ -852,6 +1167,7 @@
     initRange();
     initThemeButton();
     initSyncButton();
+    initLivePrivacy();
     initLiveStream();
   }
 

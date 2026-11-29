@@ -2558,7 +2558,40 @@ function buildData() {
   // Live control-room snapshot. This is metadata only: no prompts, tool
   // payloads, or files. Session names are hidden by the client by default.
   const liveRows = allRows.filter((row) => row.t >= now - DAY_MS);
-  const liveRates = (ms) => sumAllRows(allRows.filter((row) => row.t >= now - ms));
+  const liveRates = (ms) => {
+    const summary = sumAllRows(allRows.filter((row) => row.t >= now - ms));
+    return {
+      requests: summary.requests,
+      sessions: summary.sessions,
+      tokens: summary.tokens.total,
+      costUsd: summary.costUsd,
+      refusals: allLimitEvents.filter((event) => event.time >= now - ms).length,
+    };
+  };
+  // 60 aligned one-minute buckets for the pulse chart. These are aggregates,
+  // not rows: the chart never needs per-request detail.
+  const minuteNow = Math.floor(now / 60_000) * 60_000;
+  const minuteStart = minuteNow - 59 * 60_000;
+  const liveMinutes = Array.from({ length: 60 }, (_, index) => ({
+    at: new Date(minuteStart + index * 60_000).toISOString(),
+    requests: 0,
+    tokens: 0,
+    costUsd: 0,
+    refusals: 0,
+  }));
+  for (const row of allRows) {
+    if (row.t < minuteStart) continue;
+    const index = Math.min(59, Math.max(0, Math.floor((row.t - minuteStart) / 60_000)));
+    liveMinutes[index].requests += 1;
+    liveMinutes[index].tokens += row.tokens.total;
+    liveMinutes[index].costUsd += row.costUsd;
+  }
+  for (const event of allLimitEvents) {
+    if (event.time < minuteStart) continue;
+    const index = Math.min(59, Math.max(0, Math.floor((event.time - minuteStart) / 60_000)));
+    liveMinutes[index].refusals += 1;
+  }
+  for (const minute of liveMinutes) minute.costUsd = round(minute.costUsd, 4);
   const recentLiveRows = liveRows.slice(-50);
   const recentRequests = recentLiveRows.map((row) => ({
     at: new Date(row.t).toISOString(),
@@ -2568,6 +2601,7 @@ function buildData() {
     plan: row.plan,
     kind: row.kind,
     model: row.model,
+    modelLabel: prettyModel(row.model),
     tokens: row.tokens.total,
     costUsd: round(row.costUsd, 4),
     sessionId: row.sid || null,
@@ -2633,6 +2667,7 @@ function buildData() {
       last15m: liveRates(15 * 60_000),
       last1h: liveRates(60 * 60_000),
     },
+    minutes: liveMinutes,
     recentRequests,
     activeSessions: activeSessionIds.size,
     heatmap,

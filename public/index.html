@@ -1609,6 +1609,18 @@
         text-transform: uppercase;
       }
 
+      .visually-hidden:where(:not(:focus-within, :active)) {
+        position: absolute !important;
+        clip-path: inset(50%) !important;
+        overflow: hidden !important;
+        width: 1px !important;
+        height: 1px !important;
+        margin: -1px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        white-space: nowrap !important;
+      }
+
       .v2-nav {
         display: flex;
         flex-direction: column;
@@ -2171,6 +2183,10 @@
         margin-top: 14px;
       }
 
+      .v2-live-kpis {
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      }
+
       .v2-kpi {
         border: 1px solid var(--v2-line);
         border-radius: 16px;
@@ -2418,6 +2434,353 @@
         font-size: 11.5px;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+      }
+
+      /* ---------------- Live control room ---------------- */
+
+      .v2-live {
+        margin-bottom: 16px;
+      }
+
+      .v2-live-hero {
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        flex-wrap: wrap;
+        padding: 18px 20px;
+        border: 1px solid rgba(34, 211, 238, 0.24);
+        border-radius: 20px;
+        background:
+          radial-gradient(560px 220px at 0% 0%, rgba(34, 211, 238, 0.14), transparent 62%),
+          radial-gradient(520px 200px at 100% 100%, rgba(139, 92, 246, 0.16), transparent 64%),
+          linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 60%),
+          var(--v2-panel);
+        box-shadow: var(--v2-shadow);
+      }
+
+      html[data-theme="light"] .v2-live-hero {
+        background:
+          radial-gradient(560px 220px at 0% 0%, rgba(14, 165, 233, 0.12), transparent 62%),
+          radial-gradient(520px 200px at 100% 100%, rgba(124, 92, 255, 0.1), transparent 64%),
+          #ffffff;
+      }
+
+      .v2-live-hero-main {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+      }
+
+      .v2-live-dot {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        border: 1px solid rgba(34, 211, 238, 0.35);
+        background: rgba(34, 211, 238, 0.1);
+        color: var(--v2-cyan);
+      }
+
+      .v2-live-dot::before {
+        content: "";
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 16%, transparent);
+      }
+
+      .v2-live-dot[data-state="live"] {
+        color: var(--v2-mint);
+        border-color: rgba(52, 211, 153, 0.4);
+        background: rgba(52, 211, 153, 0.1);
+      }
+
+      .v2-live-dot[data-state="live"]::before {
+        animation: v2-live-beat 1.9s ease-in-out infinite;
+      }
+
+      .v2-live-dot[data-state="connecting"],
+      .v2-live-dot[data-state="reconnecting"],
+      .v2-live-dot[data-state="paused"] {
+        color: var(--v2-amber);
+        border-color: rgba(251, 191, 36, 0.4);
+        background: rgba(251, 191, 36, 0.1);
+      }
+
+      .v2-live-dot[data-state="fallback"] {
+        color: var(--v2-rose);
+        border-color: rgba(251, 113, 133, 0.4);
+        background: rgba(251, 113, 133, 0.1);
+      }
+
+      @keyframes v2-live-beat {
+        0%,
+        100% {
+          box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.12);
+          opacity: 1;
+        }
+        50% {
+          box-shadow: 0 0 0 11px rgba(52, 211, 153, 0.02);
+          opacity: 0.75;
+        }
+      }
+
+      .v2-live-state {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .v2-live-state strong {
+        font-size: 18px;
+        letter-spacing: -0.03em;
+      }
+
+      .v2-live-state span {
+        color: var(--faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-live-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px 18px;
+        flex-wrap: wrap;
+        color: var(--faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-live-meta b {
+        color: var(--muted);
+        font-weight: 550;
+      }
+
+      .v2-live-kpis {
+        margin-top: 12px;
+      }
+
+      .v2-live-grid {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 14px;
+        margin-top: 14px;
+      }
+
+      .v2-live-grid > .span-7 {
+        grid-column: span 7;
+      }
+
+      .v2-live-grid > .span-5 {
+        grid-column: span 5;
+      }
+
+      .v2-live-grid > .span-12 {
+        grid-column: span 12;
+      }
+
+      .v2-live-big {
+        font-size: 26px;
+        font-weight: 660;
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-live-chart {
+        min-height: 0;
+      }
+
+      .v2-live-chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      .v2-live-chart-note {
+        color: var(--faint);
+        font-size: 10.5px;
+        margin-top: 7px;
+      }
+
+      .v2-live-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 16px;
+        color: var(--faint);
+        font-size: 10.5px;
+        margin-top: 8px;
+      }
+
+      .v2-live-legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .v2-live-legend i {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        display: inline-block;
+      }
+
+      .v2-live-side-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .v2-live-side-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 9px 10px;
+        border: 1px solid var(--v2-line);
+        border-radius: 11px;
+        background: var(--v2-soft);
+        font-size: 12px;
+      }
+
+      .v2-live-side-row span {
+        color: var(--faint);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .v2-live-side-row strong {
+        font-variant-numeric: tabular-nums;
+        min-width: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+
+      .v2-live-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 24px;
+        color: var(--muted);
+        font-size: 11.5px;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .v2-live-toggle input {
+        accent-color: var(--v2-accent);
+        width: 15px;
+        height: 15px;
+      }
+
+      .v2-ticker {
+        max-height: 392px;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+      }
+
+      .v2-ticker-table {
+        width: 100%;
+        min-width: 0;
+        border-collapse: collapse;
+        font-size: 11.8px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-ticker-table th,
+      .v2-ticker-table td {
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--v2-line);
+        text-align: left;
+        vertical-align: middle;
+      }
+
+      .v2-ticker-table th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        background: var(--v2-panel-solid);
+        color: var(--faint);
+        font-size: 9.5px;
+        font-weight: 650;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+
+      .v2-ticker-table tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
+      .v2-ticker-table .plan {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        color: var(--text);
+        font-weight: 550;
+      }
+
+      .v2-ticker-table .plan span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .v2-ticker-table .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: 0 0 auto;
+      }
+
+      .v2-ticker-table .model,
+      .v2-ticker-table .sess {
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .v2-ticker-table .model {
+        color: var(--text);
+      }
+
+      .v2-ticker-table .num {
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .v2-ticker-table tbody tr.new td {
+        animation: v2-ticker-in 1.4s ease;
+      }
+
+      @keyframes v2-ticker-in {
+        0% {
+          background: rgba(52, 211, 153, 0.16);
+        }
+        100% {
+          background: transparent;
+        }
+      }
+
+      .v2-live-empty {
+        padding: 22px 12px;
+        text-align: center;
+        color: var(--faint);
+        font-size: 12px;
       }
 
       /* ---------------- Server-observed free window ---------------- */
@@ -2805,8 +3168,14 @@
         }
 
         .v2-overview-grid > .span-7,
-        .v2-overview-grid > .span-5 {
+        .v2-overview-grid > .span-5,
+        .v2-live-grid > .span-7,
+        .v2-live-grid > .span-5 {
           grid-column: span 12;
+        }
+
+        .v2-live-hero {
+          align-items: flex-start;
         }
 
         body.v2 .topbar-right .pill#updatedPill {
@@ -2857,6 +3226,57 @@
         body.v2 .topbar-right .pill#statusPill {
           display: none;
         }
+
+        .v2-live-hero {
+          padding: 15px 16px;
+        }
+
+        .v2-live-meta {
+          gap: 6px 14px;
+        }
+
+        .v2-ticker-table {
+          table-layout: fixed;
+        }
+
+        .v2-ticker-table .col-model,
+        .v2-ticker-table .col-session {
+          display: none;
+        }
+
+        .v2-ticker-table th,
+        .v2-ticker-table td {
+          padding: 8px 6px;
+        }
+
+        .v2-ticker-table th:nth-child(1) {
+          width: 66px;
+        }
+
+        .v2-ticker-table th:nth-child(4) {
+          width: 56px;
+        }
+
+        .v2-ticker-table th:nth-child(5) {
+          width: 52px;
+        }
+
+        .v2-ticker-table .num,
+        .v2-ticker-table .model,
+        .v2-ticker-table .sess {
+          max-width: none;
+        }
+      }
+
+      @media (pointer: coarse) {
+        .v2-live-toggle {
+          min-height: 44px;
+        }
+
+        .v2-live-toggle input {
+          width: 18px;
+          height: 18px;
+        }
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -2868,11 +3288,20 @@
         .v2-sidebar {
           transition: none;
         }
+
+        .v2-live-dot[data-state="live"]::before {
+          animation: none;
+        }
+
+        .v2-ticker-table tbody tr.new td {
+          animation: none;
+        }
       }
     </style>
   </head>
   <body class="v2">
     <div class="v2-ambient" aria-hidden="true"></div>
+    <div id="liveAnnouncer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <aside class="v2-sidebar" id="v2Sidebar" aria-label="Main navigation">
       <div class="v2-logo">
@@ -2902,6 +3331,13 @@
             <rect x="14" y="14" width="7" height="7" rx="1.5" />
           </svg>
           Overview
+        </button>
+        <button type="button" data-view="live">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M2 12h4l3-7 4 14 3-7h6" />
+          </svg>
+          Live
+          <span class="v2-count" id="v2LiveCount">–</span>
         </button>
         <button type="button" data-view="free">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -3120,6 +3556,94 @@
         </div>
       </section>
 
+      <section class="v2-live" id="liveSection" data-view="live" aria-label="Live control room">
+        <div class="v2-live-hero">
+          <div class="v2-live-hero-main">
+            <div class="v2-live-dot" id="liveDot" data-state="connecting" aria-hidden="true"></div>
+            <div class="v2-live-state">
+              <strong id="liveState" data-state="connecting">Connecting</strong>
+              <span id="liveStateSub">waiting for the first live event</span>
+            </div>
+          </div>
+          <div class="v2-live-meta">
+            <span>Snapshot <b id="liveAge">–</b></span>
+            <span>Console sync <b id="liveSyncAge">–</b></span>
+            <span>Transport <b id="liveStreamNote">SSE /api/events</b></span>
+            <button class="btn" type="button" data-view-jump="free" data-scroll="quotaLabPanel">Quota evidence</button>
+          </div>
+        </div>
+
+        <div class="v2-kpis v2-live-kpis">
+          <div class="v2-kpi">
+            <div class="k">Requests · 1m</div>
+            <div class="v" id="liveReqMin">–</div>
+            <div class="s" id="liveReqMinSub">no live window yet</div>
+          </div>
+          <div class="v2-kpi">
+            <div class="k">Tokens · 1m</div>
+            <div class="v" id="liveTokMin">–</div>
+            <div class="s" id="liveTokMinSub">input + output + cache</div>
+          </div>
+          <div class="v2-kpi">
+            <div class="k">Cost · 1h</div>
+            <div class="v" id="liveCostHour">–</div>
+            <div class="s" id="liveCostHourSub">reported by OpenCode · Go is covered</div>
+          </div>
+          <div class="v2-kpi">
+            <div class="k">Active sessions · 15m</div>
+            <div class="v" id="liveActive">–</div>
+            <div class="s" id="liveActiveSub">waiting for activity</div>
+          </div>
+        </div>
+
+        <div class="v2-live-grid">
+          <article class="card v2-panel span-7">
+            <div class="card-head">
+              <div>
+                <h2>Live pulse</h2>
+                <p>Requests and tokens per minute · last 60 minutes (UTC).</p>
+              </div>
+            </div>
+            <div class="v2-live-chart" id="livePulseChart"></div>
+            <div class="v2-live-legend" id="livePulseLegend">
+              <span><i style="background: linear-gradient(180deg, #8b5cf6, #6d3ef0)"></i>Requests</span>
+              <span><i style="background: #22d3ee"></i>Tokens</span>
+              <span><i style="background: #fb7185"></i>Free refusal</span>
+            </div>
+            <div class="v2-live-chart-note" id="livePulseNote">No activity in the last hour.</div>
+          </article>
+
+          <article class="card v2-panel span-5">
+            <div class="card-head">
+              <div>
+                <h2>Right now</h2>
+                <p>Short windows, feedback, and the latest model.</p>
+              </div>
+            </div>
+            <div class="v2-live-side-list">
+              <div class="v2-live-side-row"><span>Requests · last 5m</span><strong id="liveFiveMinReq">–</strong></div>
+              <div class="v2-live-side-row"><span>Tokens · last 5m</span><strong id="liveFiveMinTok">–</strong></div>
+              <div class="v2-live-side-row"><span>Free refusals · 1h</span><strong id="liveRefusals1h">–</strong></div>
+              <div class="v2-live-side-row"><span>Latest model</span><strong id="liveLastModel">–</strong></div>
+            </div>
+          </article>
+
+          <article class="card v2-panel span-12">
+            <div class="card-head">
+              <div>
+                <h2>Request ticker</h2>
+                <p id="liveTickerSub">Metadata only · prompts and tool content never appear here.</p>
+              </div>
+              <label class="v2-live-toggle">
+                <input type="checkbox" id="liveHideSessions" checked />
+                Hide session names
+              </label>
+            </div>
+            <div class="v2-ticker" id="liveTicker"></div>
+          </article>
+        </div>
+      </section>
+
       <div id="errorPanel" class="error-panel hidden">
         <h3 id="errorTitle">Could not read usage data</h3>
         <p id="errorText"></p>
@@ -3328,7 +3852,7 @@
         </article>
       </section>
 
-      <section class="grid" data-view="free" aria-label="Quota lab">
+      <section class="grid" id="quotaLabPanel" data-view="free" aria-label="Quota lab">
         <article class="card span-12">
           <div class="card-head">
             <div>

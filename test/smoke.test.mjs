@@ -118,7 +118,9 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(usage.insights.spike.active, false);
 
   assert.equal(usage.live.recentRequests.length, 3);
+  assert.equal(usage.live.minutes.length, 60);
   assert.equal(usage.live.rates.last5m.requests, 3);
+  assert.equal(typeof usage.live.rates.last5m.tokens, "number");
   assert.equal(usage.live.activeSessions, 3);
   assert.equal(usage.live.heatmap.length, 7);
   assert.equal(usage.live.heatmap[6].hours.length, 24);
@@ -162,6 +164,11 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.match(dashboard.text, /id="goSection"/);
   assert.match(dashboard.text, /src="\/palette.js"/);
   assert.match(dashboard.text, /src="\/v2.js"/);
+  assert.match(dashboard.text, /id="liveSection"/);
+  assert.match(dashboard.text, /id="livePulseChart"/);
+  assert.match(dashboard.text, /id="liveHideSessions" checked/);
+  assert.match(dashboard.text, /data-view="live"/);
+  assert.match(dashboard.text, /id="liveAnnouncer"[^>]*aria-live="polite"/);
   assert.doesNotMatch(dashboard.text, /undefined is not a function/);
 
   const palette = await get(server.port, "/palette.js");
