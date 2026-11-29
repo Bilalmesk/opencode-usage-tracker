@@ -199,6 +199,7 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.match(dashboard.text, /id="ruleFreeWarn"/);
   assert.match(dashboard.text, /id="ruleGoMonth"/);
   assert.match(dashboard.text, /id="ruleSpikeWarn"/);
+  assert.match(dashboard.text, /id="ruleSpikeMin"/);
   assert.match(dashboard.text, /id="liveNotifyBtn"/);
   assert.doesNotMatch(dashboard.text, /undefined is not a function/);
 
@@ -210,6 +211,10 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(rulesScript.res.status, 200);
   assert.match(rulesScript.text, /evaluateLiveRules/);
   assert.match(rulesScript.text, /shouldDropLiveStream/);
+
+  const robots = await get(server.port, "/robots.txt");
+  assert.equal(robots.res.status, 200);
+  assert.match(robots.text, /Disallow: \//);
 
   const shell = await get(server.port, "/v2.js");
   assert.equal(shell.res.status, 200);

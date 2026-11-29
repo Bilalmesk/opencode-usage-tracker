@@ -489,7 +489,7 @@
     );
     const now = Date.now();
     const drop =
-      window.ocLiveRules && window.ocLiveRules.shouldDropLiveStream
+      window.ocLiveRules && typeof window.ocLiveRules.shouldDropLiveStream === "function"
         ? window.ocLiveRules.shouldDropLiveStream(last, now, refreshMs)
         : last > 0 && now - last > Math.max(15_000, refreshMs * 3);
     if (!drop) return;
@@ -1583,7 +1583,15 @@
 
   function evaluateLiveAlerts(data) {
     const rules = state.live.rules;
-    if (!rules || !data || !data.live || !window.ocLiveRules) return;
+    if (
+      !rules ||
+      !data ||
+      !data.live ||
+      !window.ocLiveRules ||
+      typeof window.ocLiveRules.evaluateLiveRules !== "function"
+    ) {
+      return;
+    }
     const result = window.ocLiveRules.evaluateLiveRules({
       data,
       rules,
@@ -1606,7 +1614,8 @@
 
   function initLiveRules() {
     state.live.rules = loadLiveRules();
-    if (!window.ocLiveRules) {
+    const api = window.ocLiveRules;
+    if (!api || !api.RULE_DEFAULTS || typeof api.evaluateLiveRules !== "function") {
       for (const inputs of Object.values(LIVE_RULE_INPUTS)) {
         const toggle = $(inputs.toggle);
         if (toggle) toggle.disabled = true;
@@ -1749,8 +1758,12 @@
   function initLiveAlerts() {
     state.live.alerts = loadLiveAlerts();
     const storedCooldowns = loadLiveCooldowns();
-    state.live.cooldowns = window.ocLiveRules
-      ? window.ocLiveRules.resolveCooldowns(storedCooldowns, state.live.alerts)
+    const resolve =
+      window.ocLiveRules && typeof window.ocLiveRules.resolveCooldowns === "function"
+        ? window.ocLiveRules.resolveCooldowns
+        : null;
+    state.live.cooldowns = resolve
+      ? resolve(storedCooldowns, state.live.alerts)
       : storedCooldowns || {};
     if (!storedCooldowns && Object.keys(state.live.cooldowns).length) saveLiveCooldowns();
     state.live.readAt = Number(readLocal("oc-live-read", "0")) || 0;
