@@ -1,6 +1,6 @@
 # Live Control Room Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add a live, SSE-driven operations view with pulse metrics, a request ticker, session heatmap, configurable alerts, and a notification center.
 
@@ -47,7 +47,7 @@
   - `live.sync` → `{ configured, lastSyncAt, error, lastItemCount }`
   - `live.alertInputs` → `{ freeServerRequests, freeInferredLimit, freeHeadroom, freeEtaMs, goMeters, spikeActive }`
 
-- [ ] **Step 1: Write failing API assertions**
+- [x] **Step 1: Write failing API assertions**
 
 Add to the smoke test after the existing `usage` assertions:
 
@@ -62,12 +62,12 @@ assert.equal(usage.live.alertInputs.freeInferredLimit, 512);
 assert.equal(typeof usage.live.sync.configured, "boolean");
 ```
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `npm test`
 Expected: FAIL because `usage.live` is undefined.
 
-- [ ] **Step 3: Implement `live` in `buildData`**
+- [x] **Step 3: Implement `live` in `buildData`**
 
 After `insights`, derive from `allRows`, `allUsage`, `todayStart`, `consoleData`, and `sessionTitles`:
 
@@ -81,12 +81,12 @@ After `insights`, derive from `allRows`, `allUsage`, `todayStart`, `consoleData`
 
 Add `live` to the returned object.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `npm test`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add server.mjs test/smoke.test.mjs
@@ -107,28 +107,28 @@ git commit -m "feat: expose live control-room snapshot data"
 - Main polling calls `load(false)` only when `window.ocSseConnected` is not true.
 - `v2.js` calls `window.render(JSON.parse(event.data))` on each `usage` event.
 
-- [ ] **Step 1: Add failing SSE test**
+- [x] **Step 1: Add failing SSE test**
 
 After the dashboard fetch in the smoke test, connect with `fetch('/api/events')`, read the first chunk until `event: usage` and `\n\n`, parse the `data:` line, assert `json.live.recentRequests` exists, then abort.
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `npm test`
 Expected: FAIL because the test helper/stream assertion is not implemented.
 
-- [ ] **Step 3: Implement SSE retry and client connection**
+- [x] **Step 3: Implement SSE retry and client connection**
 
 - In `/api/events`, write `retry: 3000\n\n` before the first `usage` event.
 - In `v2.js`, add `connectLiveStream()`: `new EventSource("/api/events")`, set `window.ocSseConnected = true` on open, call `window.render(JSON.parse(event.data))` on `usage`, set false and close on error, and retry after 5s.
 - In `index.html`, change the polling interval callback to `if (!window.ocSseConnected) load(false);`.
 - Guard `window.render` existence.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `npm test`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add server.mjs public/index.html public/v2.js test/smoke.test.mjs
@@ -147,20 +147,20 @@ git commit -m "feat: use SSE for live updates with polling fallback"
 - IDs: `liveState`, `liveAge`, `liveReqMin`, `liveTokMin`, `liveCostHour`, `liveActive`, `livePulseChart`, `liveTicker`, `liveTickerSub`.
 - `renderLive(data)` runs on every snapshot.
 
-- [ ] **Step 1: Add HTML/CSS/section**
+- [x] **Step 1: Add HTML/CSS/section**
 
 Sidebar Live between Overview/Free. View contains connection strip, 4 pulse tiles, 60-minute chart container, ticker table shell, and a privacy toggle `liveHideSessions` (default checked).
 
-- [ ] **Step 2: Implement `renderLive`**
+- [x] **Step 2: Implement `renderLive`**
 
 Show connection state from `window.ocSseConnected`; rates from `live.rates.last1m`, etc.; active sessions; ticker rows last 20 (time, plan, model, tokens, cost, session label or `hidden`). Use `textContent` only. Add pulse chart with last 60 minutes from `live.heatmap` today/`live.rates`; simple SVG/canvas.
 
-- [ ] **Step 3: Verify syntax and manual render**
+- [x] **Step 3: Verify syntax and manual render**
 
 Run: `npm test`
 Expected: PASS. Open `#/live`, confirm no console errors and empty state before data.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add public/index.html public/v2.js
@@ -180,23 +180,23 @@ git commit -m "feat: add live view shell and pulse metrics"
 - Bell `id="liveBell"`, badge `id="liveBellCount"`, panel `id="liveAlerts"`.
 - `evaluateLiveAlerts(data)` dedupes by rule id, cooldown 30 min unless severity rises.
 
-- [ ] **Step 1: Add failing/structural assertions**
+- [x] **Step 1: Add failing/structural assertions**
 
 Assert the dashboard contains `liveBell`, `liveRules`, `liveAlerts`, and the rule input IDs.
 
-- [ ] **Step 2: Implement rules and alert persistence**
+- [x] **Step 2: Implement rules and alert persistence**
 
 Default rules enabled; read/write localStorage defensively (private mode). Build alerts only from `live.alertInputs` and current snapshot. Keep max 50. Bell opens panel; mark read/clear actions.
 
-- [ ] **Step 3: Optional browser notifications**
+- [x] **Step 3: Optional browser notifications**
 
 Only after clicking `Enable browser alerts`; request permission there. Do not request on load. Suppress duplicates with persisted fingerprint.
 
-- [ ] **Step 4: Manual verification**
+- [x] **Step 4: Manual verification**
 
 Force low/high thresholds in localStorage to see one alert, confirm no repeat on next snapshot, mark read, clear. Confirm no prompt text in alert content.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add public/index.html public/v2.js test/smoke.test.mjs
@@ -210,19 +210,19 @@ git commit -m "feat: add live alert rules and notification center"
 - Modify: `public/v2.js` (`renderLiveHeatmap`, `renderLiveSessions`)
 - Test: manual
 
-- [ ] **Step 1: Render 7×24 heatmap**
+- [x] **Step 1: Render 7×24 heatmap**
 
 Use `live.heatmap`; cells with requests/cost, hover title; accessible text summary; no horizontal overflow at 390px.
 
-- [ ] **Step 2: Render top sessions**
+- [x] **Step 2: Render top sessions**
 
 Use `live.topSessions7d`; hide titles when `liveHideSessions` is checked; show placeholders. Toggle persists.
 
-- [ ] **Step 3: Verify**
+- [x] **Step 3: Verify**
 
 Open Live at 1440, 1024, 390; no overflow, no console errors; toggling session names works.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add public/index.html public/v2.js
@@ -235,19 +235,19 @@ git commit -m "feat: add live heatmap and top sessions"
 - Modify: `README.md`, `package.json`, `CONTRIBUTING.md` if needed
 - Test: full suite + CI
 
-- [ ] **Step 1: Update README**
+- [x] **Step 1: Update README**
 
 Document Live, SSE fallback, rule defaults, localStorage keys, privacy, and new `live` API fields.
 
-- [ ] **Step 2: Bump version**
+- [x] **Step 2: Bump version**
 
 Set `package.json` to `3.0.0`.
 
-- [ ] **Step 3: Full verification**
+- [x] **Step 3: Full verification**
 
 Run `npm test`, load `#/live`, check SSE, fallback, alerts, heatmap, mobile, and existing views. No console errors; no secrets in tracked files.
 
-- [ ] **Step 4: Commit and push**
+- [x] **Step 4: Commit and push**
 
 ```bash
 git add README.md package.json CONTRIBUTING.md

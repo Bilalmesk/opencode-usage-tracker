@@ -119,8 +119,11 @@ test("server exposes free, Go, and external-provider data", async (t) => {
 
   assert.equal(usage.live.recentRequests.length, 3);
   assert.equal(usage.live.minutes.length, 60);
+  assert.equal(usage.live.minutes.reduce((sum, minute) => sum + minute.requests, 0), 3);
   assert.equal(usage.live.rates.last5m.requests, 3);
+  assert.equal(usage.live.rates.last5m.sessions, 3);
   assert.equal(typeof usage.live.rates.last5m.tokens, "number");
+  assert.equal(usage.live.heatmap.reduce((sum, day) => sum + day.hours.length, 0), 168);
   assert.equal(usage.live.activeSessions, 3);
   assert.equal(usage.live.heatmap.length, 7);
   assert.equal(usage.live.heatmap[6].hours.length, 24);

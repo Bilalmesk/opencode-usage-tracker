@@ -50,8 +50,9 @@ The suite has two parts:
   inline page scripts.
 - `test/smoke.test.mjs` — builds a temporary synthetic SQLite database
   (`test-support/fixture.mjs`), starts the server on an ephemeral port, and verifies
-  the free/Go/external-provider API, CSVs, dashboard, widget, and that no
-  credential fields leak.
+  the free/Go/external-provider API, live snapshot fields, the SSE `usage`
+  event, CSVs, dashboard structure, widget, and that no credential fields
+  leak.
 
 Useful env vars for tests:
 
@@ -71,7 +72,7 @@ one.
 | ---- | ------- |
 | `server.mjs` | SQLite reader, classification, free/Go/all aggregation, Console sync, HTTP API |
 | `public/index.html` | V2 shell, view markup, CSS, and client render functions |
-| `public/v2.js` | Sidebar views, command palette, theme, overview charts |
+| `public/v2.js` | Sidebar views, command palette, theme, overview charts, Live SSE stream, alerts |
 | `public/palette.js` | Stable per-provider colors shared by charts and widget |
 | `public/compact.html` | Compact widget |
 | `test-support/fixture.mjs` | Synthetic OpenCode database |
@@ -101,11 +102,22 @@ clearly labelled source.
 
 - Both pages are self-contained: inline CSS and a single inline script.
 - The dashboard is a view shell. A section belongs to a view with
-  `data-view="overview|free|go|providers|history|console"`. `public/v2.js`
+  `data-view="overview|live|free|go|providers|history|console"`. `public/v2.js`
   hides the other views and keeps the hash, sidebar, and breadcrumb in sync.
 - The overview (`#overviewSection`) is rendered by `renderOverview()` in
-  `public/v2.js`; the detail views reuse the long-standing IDs and renderers
-  in the inline script.
+  `public/v2.js`; the Live view is rendered by `renderLive()`,
+  `renderLivePulse()`, `renderLiveHeatmap()`, `renderLiveSessions()`, and
+  `renderLiveTicker()`. The detail views reuse the long-standing IDs and
+  renderers in the inline script.
+- `/api/events` is the SSE source for Live. Keep polling as a fallback:
+  `window.ocSseConnected` must be false on stream errors, and the polling
+  loop must skip only while a stream is healthy.
+- Alert rules and notifications are client-side. Do not add server mutation
+  endpoints or persisted alert state. Keep prompt text, tool payloads, files,
+  and credentials out of the ticker, heatmap, alerts, and browser
+  notifications. Session names stay hidden by default.
+- Charts and heatmaps need a text summary or a semantic table alternative.
+  New controls need an accessible name and a visible focus state.
 - Keep keyboard access working: `Ctrl/Cmd+K` opens the palette, `Escape`
   closes the mobile drawer, and every new button needs a focus-visible state.
 - Keep the render functions dependency-free and defensive: API fields may be

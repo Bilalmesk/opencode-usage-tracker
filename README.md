@@ -53,6 +53,7 @@ or double-click `start.cmd`.
 | `http://127.0.0.1:4319/compact`   | Small widget (good for a second screen) |
 | `http://127.0.0.1:4319/compact?transparent=1` | Widget without background (OBS) |
 | `http://127.0.0.1:4319/api/usage` | JSON data                           |
+| `http://127.0.0.1:4319/api/events` | Server-Sent Events usage stream (Live view) |
 | `http://127.0.0.1:4319/api/export.csv` | Free daily history as CSV (30 days) |
 | `http://127.0.0.1:4319/api/export-go.csv` | Go daily activity as CSV (Console period, or local fallback) |
 | `http://127.0.0.1:4319/api/export-all.csv` | Every provider/plan, one row per UTC day (30 days) |
@@ -62,13 +63,15 @@ or double-click `start.cmd`.
 Add `--open` to open the browser, `--open-compact` to open the widget.
 Set `PORT` to use a different port.
 
-### V2 interface
+### Interface
 
-The dashboard is now a small app shell rather than one long page:
+The dashboard is a small app shell rather than one long page:
 
-- **Sidebar views:** Overview, Free tier, Go plan, Providers, History, Console.
-  Deep links use `#/overview`, `#/free`, `#/go`, `#/providers`, `#/history`,
-  `#/console`.
+- **Sidebar views:** Overview, Live, Free tier, Go plan, Providers, History,
+  Console. Deep links use `#/overview`, `#/live`, `#/free`, `#/go`,
+  `#/providers`, `#/history`, `#/console`.
+- **Live control room:** SSE-driven pulse chart, request ticker, 7×24 heatmap,
+  top sessions, and configurable alerts. See below.
 - **Overview:** hero totals, per-plan KPI cards, stacked activity chart,
   traffic donut, alerts, and top providers.
 - **Command palette:** `Ctrl+K` / `Cmd+K` jumps views, refreshes, syncs
@@ -91,6 +94,58 @@ git checkout v1.3.0-backup
 # or
 git checkout backup/v1-design
 ```
+
+## Live control room (v3)
+
+`#/live` is an operations view for the work happening now. It uses the same
+read-only snapshot as every other view, streamed over Server-Sent Events.
+
+- **Transport:** `GET /api/events` sends `event: usage` snapshots with
+  `retry: 3000`, plus a comment heartbeat every 15 seconds. The client opens
+  `EventSource` as the primary path. If it fails, it closes the stream, shows
+  **Reconnecting**, retries after 5 seconds, and the normal `/api/usage`
+  polling remains as a fallback. A hidden tab pauses reconnects until visible.
+- **Pulse:** 60 aligned one-minute buckets (`live.minutes`) with requests,
+  tokens, cost, and free refusals; 1m/5m/15m/1h rates.
+- **Ticker:** the last 50 successful requests in the last 24h. Metadata only:
+  time, plan, model, tokens, reported cost, and a session label. Session names
+  are hidden by default (`Hide session names`); the preference is local.
+- **Heatmap:** 7 UTC days × 24 hours, plus busiest day, peak hour, and 7-day
+  tokens. Top sessions are ranked by reported cost, then tokens, and obey the
+  same privacy toggle.
+- **Alerts:** evaluated in the browser on every snapshot. Rules: free boundary
+  (inferred 512; warn 80%, critical 95%; a current free refusal is critical),
+  Go 5h/week/month meters (warn 80%, critical 95%), Console/Go sync error
+  (critical), and usage spike vs the 7-day average (2× default). Alerts dedupe
+  for 30 minutes unless severity rises. A polite live region announces new
+  alerts; the bell shows unread counts and opens the notification center.
+  `Open` jumps to the relevant view (`Free tier` opens Quota Lab).
+- **Browser notifications:** opt-in from the notification panel. Permission is
+  requested only on that click, never on load, and notifications only fire
+  while the page is open.
+- **Storage:** `oc-live-rules`, `oc-live-alerts`, `oc-live-read`,
+  `oc-live-notify`, and `oc-live-hide-sessions` in `localStorage`. No alert
+  state is written to the server, OpenCode's database, or any file.
+- **Privacy:** the live feed carries no prompts, message text, tool payloads,
+  files, cookies, or tokens. Session titles are local-only and hidden by
+  default. SSE is local HTTP; there are no new outbound calls.
+
+`/api/usage` includes a `live` block:
+
+| Field | Meaning |
+| --- | --- |
+| `generatedAt` | snapshot time |
+| `rates.last1m/5m/15m/1h` | `{ requests, sessions, tokens, costUsd, refusals }` |
+| `minutes[]` | 60 `{ at, requests, tokens, costUsd, refusals }` buckets |
+| `recentRequests[]` | last 50 `{ at, t, provider, providerName, plan, kind, model, modelLabel, tokens, costUsd, sessionId, sessionTitle }` |
+| `activeSessions` | unique sessions with a request in the last 15 minutes |
+| `heatmap[]` | 7 `{ day, hours: 24 × { hour, requests, tokens, costUsd } }` |
+| `topSessions7d[]` | top 10 `{ id, title, requests, tokens, costUsd, lastAt, model, modelLabel }` |
+| `sync` | `{ configured, lastSyncAt, error, goError, lastItemCount }` |
+| `alertInputs` | free server count/inferred limit/headroom/ETA, Go meters, spike, sync errors |
+
+Free quota fields in alerts remain **inferences**, never an official remaining
+quota.
 
 ## How the free quota actually works (verified 2026-11-13 → 2026-11-18)
 
@@ -518,6 +573,9 @@ Exact:
   counts. Console can lag the newest local rows by a few requests.
 - **Local Go rows** from `opencode-go`: exact request/token/session history on
   this machine, including per-model token splits that Console does not store.
+- **Live aggregates:** `live.rates`, `live.minutes`, the 7×24 heatmap, the
+  ticker, and `topSessions7d` are exact buckets of the local rows above. They
+  are bucketed, not raw rows; the ticker caps at 50 and the live window at 24h.
 
 Not knowable locally:
 
@@ -668,6 +726,11 @@ Billing endpoints the tracker deliberately does **not** use (`billing/status`,
 - Server binds to `127.0.0.1` by default.
 - No telemetry; the only outbound calls are the Console syncs you enable.
 - The WAL database can be read while OpenCode is running.
+- The Live stream is local HTTP (`/api/events`). It carries no prompt text,
+  message content, tool payloads, files, cookies, or tokens.
+- Live session names are hidden by default. Alert rules, alerts, read state,
+  and the privacy toggle live only in browser `localStorage`.
+- Browser notifications are opt-in and only fire while the page is open.
 
 Nothing from `auth.json` or `credential` is read by the dashboard. Session
 titles, token counts, and model ids are displayed locally; the CSV export
@@ -827,8 +890,8 @@ every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```
 opencode-usage-tracker/
 ├── server.mjs              # read-only SQLite reader + HTTP server + Console sync
-├── public/index.html       # V2 dashboard shell + views
-├── public/v2.js            # sidebar, command palette, theme, overview charts
+├── public/index.html       # dashboard shell + views
+├── public/v2.js            # sidebar, palette, theme, overview + Live SSE/alerts
 ├── public/palette.js       # stable per-provider colors
 ├── public/compact.html     # widget
 ├── test/                   # smoke + syntax tests

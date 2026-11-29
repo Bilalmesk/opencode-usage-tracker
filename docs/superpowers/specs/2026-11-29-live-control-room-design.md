@@ -1,6 +1,6 @@
 # Live Control Room — design
 
-Status: proposed (awaiting approval)
+Status: implemented in v3.0.0
 Date: 2026-11-29
 Project: OpenCode Usage Tracker v3
 

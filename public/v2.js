@@ -438,6 +438,7 @@
   }
 
   function connectLiveStream() {
+    clearTimeout(liveStream.retryTimer);
     if (typeof window.EventSource !== "function") {
       setStreamState("fallback");
       return;
@@ -1231,12 +1232,13 @@
     setText("liveCostHour", fmtUsd(hour.costUsd));
     setText("liveCostHourSub", `15m ${fmtUsd(fifteen.costUsd)} · reported cost, Go covered`);
     setText("liveActive", fmtInt(live.activeSessions || 0));
-    setText(
-      "liveActiveSub",
-      `${fmtInt(fifteen.requests)} requests in the last 15m · ${
-        live.sync && live.sync.error ? "Console error" : "sync healthy"
-      }`,
-    );
+    const syncState =
+      live.sync && live.sync.configured === false
+        ? "Console not configured"
+        : live.sync && (live.sync.error || live.sync.goError)
+          ? "sync needs attention"
+          : "sync healthy";
+    setText("liveActiveSub", `${fmtInt(fifteen.requests)} requests in the last 15m · ${syncState}`);
     setText("liveFiveMinReq", fmtInt(five.requests));
     setText("liveFiveMinTok", fmtCompact(five.tokens));
     setText("liveRefusals1h", fmtInt(hour.refusals || 0));
@@ -1648,7 +1650,13 @@
   async function toggleBrowserAlerts() {
     if (!("Notification" in window)) return;
     if (Notification.permission === "default") {
-      const permission = await Notification.requestPermission();
+      let permission;
+      try {
+        permission = await Notification.requestPermission();
+      } catch {
+        updateNotifyButton();
+        return;
+      }
       if (permission !== "granted") {
         updateNotifyButton();
         return;
