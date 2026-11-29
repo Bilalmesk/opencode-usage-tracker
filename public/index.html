@@ -3757,6 +3757,16 @@
         body.v2 .topbar-right a[href^="/api/export"] {
           display: none;
         }
+
+        .quota-lab-row {
+          grid-template-columns: minmax(96px, 1.6fr) repeat(2, minmax(48px, 0.7fr));
+          gap: 6px;
+          font-size: 11px;
+        }
+
+        .quota-lab-row > span:nth-child(5) {
+          display: none;
+        }
       }
 
       @media (pointer: coarse) {
