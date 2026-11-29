@@ -1606,6 +1606,19 @@
 
   function initLiveRules() {
     state.live.rules = loadLiveRules();
+    if (!window.ocLiveRules) {
+      for (const inputs of Object.values(LIVE_RULE_INPUTS)) {
+        const toggle = $(inputs.toggle);
+        if (toggle) toggle.disabled = true;
+        for (const key of ["warn", "min"]) {
+          const input = inputs[key] ? $(inputs[key]) : null;
+          if (input) input.disabled = true;
+        }
+      }
+      const pill = $("liveRuleState");
+      if (pill) pill.textContent = "Rules unavailable";
+      return;
+    }
     const persist = () => {
       saveLiveRules();
       renderLiveRules();
