@@ -3184,11 +3184,16 @@ async function handler(req, res) {
       const data = await getData({ force });
       res.write(`event: usage\ndata: ${JSON.stringify(data)}\n\n`);
     };
+    res.write("retry: 3000\n\n");
     await send(false);
     const timer = setInterval(() => send(false), Math.max(2000, config.refreshMs));
+    const heartbeat = setInterval(() => {
+      if (!closed) res.write(": keep-alive\n\n");
+    }, 15_000);
     req.on("close", () => {
       closed = true;
       clearInterval(timer);
+      clearInterval(heartbeat);
     });
     return;
   }

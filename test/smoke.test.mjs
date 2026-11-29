@@ -174,6 +174,34 @@ test("server exposes free, Go, and external-provider data", async (t) => {
 
   const widget = await get(server.port, "/compact");
   assert.match(widget.text, /src="\/palette.js"/);
+
+  const sseController = new AbortController();
+  const sseTimer = setTimeout(() => sseController.abort(), 8000);
+  try {
+    const sse = await fetch(`http://127.0.0.1:${server.port}/api/events`, {
+      signal: sseController.signal,
+    });
+    assert.equal(sse.status, 200);
+    assert.match(sse.headers.get("content-type"), /text\/event-stream/);
+    const reader = sse.body.getReader();
+    let raw = "";
+    while (!(raw.includes("event: usage") && raw.split("event: usage")[1].includes("\n\n"))) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      raw += new TextDecoder().decode(value);
+    }
+    await reader.cancel();
+    assert.match(raw, /retry: 3000/);
+    assert.match(raw, /event: usage/);
+    const dataLine = raw.split("\n").find((line) => line.startsWith("data: "));
+    assert.ok(dataLine, "SSE usage event has a data line");
+    const live = JSON.parse(dataLine.slice(6));
+    assert.equal(live.live.recentRequests.length, 3);
+    assert.equal(live.live.heatmap.length, 7);
+  } finally {
+    clearTimeout(sseTimer);
+    sseController.abort();
+  }
   assert.equal(widget.res.status, 200);
   assert.match(widget.text, /renderGoWidget/);
 

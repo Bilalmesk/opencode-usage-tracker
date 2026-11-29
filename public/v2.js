@@ -87,7 +87,8 @@
     }
     const label = $("v2ThemeLabel");
     if (label) label.textContent = state.theme === "dark" ? "Light mode" : "Dark mode";
-    if (window.load && state.data) window.load(false);
+    const reload = window.ocLoad || window.load;
+    if (reload && state.data) reload(false);
   }
 
   function initTheme() {
@@ -197,7 +198,14 @@
       run: () => setView(view),
     }));
     commands.push(
-      { label: "Refresh usage data", hint: "reload", run: () => window.load && window.load(true) },
+      {
+        label: "Refresh usage data",
+        hint: "reload",
+        run: () => {
+          const reload = window.ocLoad || window.load;
+          if (reload) reload(true);
+        },
+      },
       {
         label: "Sync Console now",
         hint: "console",
@@ -302,6 +310,101 @@
         openCommand();
       }
     });
+  }
+
+  /* ---------------- Live stream ---------------- */
+
+  const liveStream = {
+    source: null,
+    retryTimer: null,
+    state: "connecting",
+  };
+
+  function setStreamState(next) {
+    liveStream.state = next;
+    window.ocSseConnected = next === "live";
+    window.ocSseState = next;
+    const label = $("liveState");
+    if (label) {
+      label.dataset.state = next;
+      label.textContent =
+        next === "live"
+          ? "Live"
+          : next === "reconnecting"
+            ? "Reconnecting"
+            : next === "paused"
+              ? "Paused"
+              : next === "fallback"
+                ? "Polling fallback"
+                : "Connecting";
+    }
+    document.dispatchEvent(new CustomEvent("oc-live-state", { detail: next }));
+  }
+
+  function applySnapshot(data) {
+    window.ocSseLastEventAt = Date.now();
+    if (window.ocRender) window.ocRender(data);
+    else if (typeof window.render === "function") window.render(data);
+  }
+
+  function scheduleReconnect() {
+    clearTimeout(liveStream.retryTimer);
+    liveStream.retryTimer = setTimeout(() => {
+      if (document.hidden) {
+        setStreamState("paused");
+        return;
+      }
+      connectLiveStream();
+    }, 5000);
+  }
+
+  function connectLiveStream() {
+    if (typeof window.EventSource !== "function") {
+      setStreamState("fallback");
+      return;
+    }
+    if (liveStream.source) {
+      liveStream.source.close();
+      liveStream.source = null;
+    }
+    setStreamState("connecting");
+    let source;
+    try {
+      source = new EventSource("/api/events");
+    } catch {
+      setStreamState("fallback");
+      return;
+    }
+    liveStream.source = source;
+    source.addEventListener("open", () => {
+      if (liveStream.source === source) setStreamState("live");
+    });
+    source.addEventListener("usage", (event) => {
+      if (liveStream.source !== source) return;
+      setStreamState("live");
+      try {
+        applySnapshot(JSON.parse(event.data));
+      } catch (error) {
+        console.warn("Live snapshot parse failed", error);
+      }
+    });
+    source.addEventListener("error", () => {
+      if (liveStream.source !== source) return;
+      source.close();
+      liveStream.source = null;
+      setStreamState("reconnecting");
+      scheduleReconnect();
+    });
+  }
+
+  function initLiveStream() {
+    window.ocSseConnected = false;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !liveStream.source) connectLiveStream();
+    });
+    // Give the initial /api/usage fetch a moment to paint; the stream then
+    // takes over and polling stops while it is healthy.
+    setTimeout(connectLiveStream, 800);
   }
 
   /* ---------------- Overview ---------------- */
@@ -749,6 +852,7 @@
     initRange();
     initThemeButton();
     initSyncButton();
+    initLiveStream();
   }
 
   window.v2Render = v2Render;

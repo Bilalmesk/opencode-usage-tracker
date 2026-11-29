@@ -5777,7 +5777,11 @@
           const data = await res.json();
           render(data);
           if (!state.pollTimer) {
-            state.pollTimer = setInterval(() => load(false), Math.max(2000, data.meta.refreshMs || 5000));
+            // SSE is the primary transport. Polling only acts as a fallback
+            // until the live stream reports a healthy connection.
+            state.pollTimer = setInterval(() => {
+              if (!window.ocSseConnected) load(false);
+            }, Math.max(2000, data.meta.refreshMs || 5000));
           }
         } catch (error) {
           if (!state.data) showError(String(error.message || error));
@@ -5848,6 +5852,10 @@
           }
         }, 120);
       });
+
+      // Exposed for the V2 shell (SSE rendering and manual refresh).
+      window.ocRender = render;
+      window.ocLoad = load;
 
       setInterval(tick, 1000);
       load(false);
