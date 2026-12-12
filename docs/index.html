@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#07090e" />
+    <title>OpenCode Usage Tracker — a local live control room</title>
+    <meta
+      name="description"
+      content="A local, read-only control room for OpenCode Free, Go, Zen, and external provider usage. Live pulse, request ticker, 7-day heatmap, and quota alerts that never leave your machine."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="OpenCode Usage Tracker" />
+    <meta
+      property="og:description"
+      content="Every request leaves a trace. A local, read-only live control room for OpenCode usage."
+    />
+    <meta property="og:url" content="https://bilalmesk.github.io/opencode-usage-tracker/" />
+    <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="./assets/fonts/archivo-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="./assets/fonts/ibm-plex-mono-400-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="OpenCode Usage Tracker home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M7 22V10l9 7 9-7v12" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="brand-type">OpenCode <b>Usage</b></span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#live">Live view</a>
+        <a href="#evidence">Evidence</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#install">Install</a>
+      </nav>
+
+      <a class="github-link" href="https://github.com/Bilalmesk/opencode-usage-tracker">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.8-.25.8-.56v-2.2c-3.26.7-3.95-1.38-3.95-1.38-.53-1.36-1.3-1.72-1.3-1.72-1.06-.72.08-.71.08-.71 1.18.09 1.8 1.21 1.8 1.21 1.05 1.79 2.75 1.27 3.42.97.11-.76.41-1.27.74-1.56-2.6-.3-5.34-1.3-5.34-5.79 0-1.28.46-2.32 1.21-3.14-.12-.3-.52-1.49.12-3.1 0 0 .98-.32 3.22 1.2a11.2 11.2 0 0 1 5.86 0c2.24-1.52 3.22-1.2 3.22-1.2.64 1.61.24 2.8.12 3.1.75.82 1.21 1.86 1.21 3.14 0 4.5-2.74 5.48-5.35 5.78.42.36.8 1.08.8 2.18v3.23c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z" />
+        </svg>
+        <span>GitHub</span>
+      </a>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="signal-dot" aria-hidden="true"></span> Local usage console</p>
+          <h1 id="hero-title">Every request<br />leaves a trace.</h1>
+          <p class="lede">
+            A local, read-only control room for OpenCode Free, Go, Zen, and every provider you
+            route through. Watch the pulse, catch the spike, and see the limit before it interrupts
+            you.
+          </p>
+
+          <div class="hero-actions">
+            <a class="button button-primary" href="#install">
+              Run it locally
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </a>
+            <a class="button button-quiet" href="https://github.com/Bilalmesk/opencode-usage-tracker">View the source</a>
+          </div>
+
+          <div class="command-line" aria-label="Quick start command">
+            <code id="hero-command">node server.mjs --open</code>
+            <button class="copy-button" type="button" command="--copy" commandfor="hero-command">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8" /></svg>
+              <span>Copy<span class="sr-only"> quick start command</span></span>
+            </button>
+            <span class="copy-tip" role="status" aria-live="polite"></span>
+          </div>
+
+          <p class="hero-note">Node 24+ · no dependencies · binds to 127.0.0.1</p>
+
+          <ul class="plan-row" aria-label="Tracked plan classes">
+            <li><i class="dot dot-free" aria-hidden="true"></i>Free</li>
+            <li><i class="dot dot-go" aria-hidden="true"></i>Go</li>
+            <li><i class="dot dot-zen" aria-hidden="true"></i>Zen</li>
+            <li><i class="dot dot-external" aria-hidden="true"></i>External APIs</li>
+          </ul>
+        </div>
+
+        <figure class="console" aria-labelledby="preview-caption">
+          <div class="console-chrome">
+            <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="console-title">Live control room</span>
+            <span class="demo-tag">Demo data</span>
+            <span class="console-status"><i class="signal-dot" aria-hidden="true"></i>Live</span>
+          </div>
+
+          <div class="console-kpis">
+            <div><span>Requests · 1m</span><strong>7</strong><small>5m 29 · 15m 149</small></div>
+            <div><span>Tokens · 1m</span><strong>811K</strong><small>5m 3.8M · 1h 59.8M</small></div>
+            <div><span>Cost · 1h</span><strong>$0.00</strong><small>Go is covered</small></div>
+            <div><span>Active · 15m</span><strong>5</strong><small>sync healthy</small></div>
+          </div>
+
+          <div class="console-body">
+            <div class="console-chart">
+              <div class="mini-head"><span>Live pulse</span><em>60m · UTC</em></div>
+              <svg class="pulse-svg" viewBox="0 0 620 190" role="img" aria-label="Demo pulse chart with requests and a token line">
+                <defs>
+                  <linearGradient id="bar-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#a78bfa" />
+                    <stop offset="1" stop-color="#6d3ef0" />
+                  </linearGradient>
+                </defs>
+                <g class="grid-lines" aria-hidden="true">
+                  <path d="M0 36H620M0 82H620M0 128H620M0 174H620" />
+                </g>
+                <g class="chart-bars" fill="url(#bar-fill)" aria-hidden="true">
+                  <rect x="4" y="156" width="8" height="18" rx="2" /><rect x="20" y="150" width="8" height="24" rx="2" />
+                  <rect x="36" y="146" width="8" height="28" rx="2" /><rect x="52" y="160" width="8" height="14" rx="2" />
+                  <rect x="68" y="138" width="8" height="36" rx="2" /><rect x="84" y="152" width="8" height="22" rx="2" />
+                  <rect x="100" y="126" width="8" height="48" rx="2" /><rect x="116" y="144" width="8" height="30" rx="2" />
+                  <rect x="132" y="134" width="8" height="40" rx="2" /><rect x="148" y="120" width="8" height="54" rx="2" />
+                  <rect x="164" y="102" width="8" height="72" rx="2" /><rect x="180" y="116" width="8" height="58" rx="2" />
+                  <rect x="196" y="92" width="8" height="82" rx="2" /><rect x="212" y="112" width="8" height="62" rx="2" />
+                  <rect x="228" y="76" width="8" height="98" rx="2" /><rect x="244" y="94" width="8" height="80" rx="2" />
+                  <rect x="260" y="66" width="8" height="108" rx="2" /><rect x="276" y="84" width="8" height="90" rx="2" />
+                  <rect x="292" y="52" width="8" height="122" rx="2" /><rect x="308" y="68" width="8" height="106" rx="2" />
+                  <rect x="324" y="46" width="8" height="128" rx="2" /><rect x="340" y="72" width="8" height="102" rx="2" />
+                  <rect x="356" y="60" width="8" height="114" rx="2" /><rect x="372" y="88" width="8" height="86" rx="2" />
+                  <rect x="388" y="78" width="8" height="96" rx="2" /><rect x="404" y="104" width="8" height="70" rx="2" />
+                  <rect x="420" y="92" width="8" height="82" rx="2" /><rect x="436" y="116" width="8" height="58" rx="2" />
+                  <rect x="452" y="108" width="8" height="66" rx="2" /><rect x="468" y="126" width="8" height="48" rx="2" />
+                  <rect x="484" y="118" width="8" height="56" rx="2" /><rect x="500" y="138" width="8" height="36" rx="2" />
+                  <rect x="516" y="128" width="8" height="46" rx="2" /><rect x="532" y="146" width="8" height="28" rx="2" />
+                  <rect x="548" y="136" width="8" height="38" rx="2" /><rect x="564" y="152" width="8" height="22" rx="2" />
+                  <rect x="580" y="144" width="8" height="30" rx="2" /><rect x="596" y="158" width="8" height="16" rx="2" />
+                </g>
+                <path class="token-line" d="M8 164 L24 158 L40 162 L56 150 L72 156 L88 144 L104 152 L120 136 L136 148 L152 126 L168 138 L184 118 L200 130 L216 110 L232 124 L248 104 L264 120 L280 96 L296 114 L312 90 L328 106 L344 84 L360 100 L376 78 L392 94 L408 72 L424 90 L440 80 L456 96 L472 86 L488 102 L504 92 L520 108 L536 98 L552 114 L568 104 L584 120 L600 110 L616 124" />
+                <g class="chart-label" aria-hidden="true">
+                  <text x="4" y="186">21:00</text><text x="286" y="186">21:30</text><text x="588" y="186">22:00</text>
+                </g>
+              </svg>
+              <div class="mini-legend"><span><i class="legend-bar"></i>Requests</span><span><i class="legend-line"></i>Tokens</span><span class="mini-note">refusals marked in rose</span></div>
+            </div>
+
+            <aside class="console-side" aria-label="Right now demo metrics">
+              <div class="mini-head"><span>Right now</span><em>short windows</em></div>
+              <div class="side-row"><span>Requests · 5m</span><b>29</b></div>
+              <div class="side-row"><span>Tokens · 5m</span><b>3.8M</b></div>
+              <div class="side-row"><span>Free refusals · 1h</span><b>0</b></div>
+              <div class="side-row"><span>Latest model</span><b class="model-name">DeepSeek V4.1 Flash</b></div>
+              <div class="side-alert"><i class="alert-dot" aria-hidden="true"></i><span><b>Free boundary</b><small>79 / 512 inferred · 433 left</small></span></div>
+            </aside>
+          </div>
+
+          <div class="console-ticker">
+            <div class="ticker-head"><span>Request ticker</span><em>metadata only · names hidden</em></div>
+            <div class="ticker-row"><span class="mono">20:10:40</span><span><i class="dot dot-go" aria-hidden="true"></i>Go</span><span>DeepSeek V4.1 Flash</span><span class="num">136.6K</span><span class="num">$0.00</span></div>
+            <div class="ticker-row"><span class="mono">20:10:32</span><span><i class="dot dot-go" aria-hidden="true"></i>Go</span><span>DeepSeek V4.1 Flash</span><span class="num">137.2K</span><span class="num">$0.00</span></div>
+            <div class="ticker-row"><span class="mono">20:10:29</span><span><i class="dot dot-free" aria-hidden="true"></i>Free</span><span>DeepSeek V4.1 Flash Free</span><span class="num">9.1K</span><span class="num">$0.00</span></div>
+          </div>
+
+          <figcaption id="preview-caption">Preview of the Live view with synthetic demo data. Session names are hidden by default.</figcaption>
+        </figure>
+      </section>
+
+      <section class="signal-strip" aria-label="Product facts">
+        <div><span>01</span><b>4 plan classes</b><small>Free · Go · Zen · External</small></div>
+        <div><span>02</span><b>50 request ticker</b><small>metadata only, never prompts</small></div>
+        <div><span>03</span><b>168 heatmap cells</b><small>7 days × 24 hours, UTC</small></div>
+        <div><span>04</span><b>0 telemetry</b><small>only optional Console sync calls</small></div>
+      </section>
+
+      <section class="section split" id="live" aria-labelledby="live-title">
+        <div class="section-copy">
+          <p class="section-kicker">Live view</p>
+          <h2 id="live-title">The room is live.</h2>
+          <p>
+            Server-Sent Events keep the dashboard moving. A pulse chart, request ticker, session
+            heatmap, and top sessions all read from the same snapshot. If the stream goes quiet, a
+            watchdog falls back to polling and reconnects.
+          </p>
+          <ul class="check-list">
+            <li><span class="check" aria-hidden="true">✓</span>SSE first, polling fallback, visible reconnect state</li>
+            <li><span class="check" aria-hidden="true">✓</span>Session names hidden by default; metadata only</li>
+            <li><span class="check" aria-hidden="true">✓</span>Peak-pricing warning for DeepSeek on Go's 2× weekday windows</li>
+            <li><span class="check" aria-hidden="true">✓</span>30-minute alert cooldowns with severity escalation</li>
+          </ul>
+          <a class="text-link" href="https://github.com/Bilalmesk/opencode-usage-tracker#live-control-room-v3">How the stream works <span aria-hidden="true">→</span></a>
+        </div>
+
+        <div class="visual-stack" aria-label="Live view details">
+          <div class="trace-card">
+            <div class="trace-head"><span>Signal trail</span><em>last 60 minutes</em></div>
+            <div class="trace-bars" aria-hidden="true">
+              <i style="--h: 18%"></i><i style="--h: 32%"></i><i style="--h: 24%"></i><i style="--h: 44%"></i><i style="--h: 36%"></i><i style="--h: 58%"></i><i style="--h: 48%"></i><i style="--h: 72%"></i><i style="--h: 60%"></i><i style="--h: 86%"></i><i style="--h: 68%"></i><i style="--h: 92%"></i><i style="--h: 74%"></i><i style="--h: 62%"></i><i style="--h: 80%"></i><i style="--h: 56%"></i><i style="--h: 70%"></i><i style="--h: 42%"></i><i style="--h: 54%"></i><i style="--h: 34%"></i><i style="--h: 46%"></i><i style="--h: 28%"></i><i style="--h: 38%"></i><i style="--h: 22%"></i>
+            </div>
+            <div class="trace-foot"><span><i class="signal-dot" aria-hidden="true"></i>stream healthy</span><span class="mono">last event 1s ago</span></div>
+          </div>
+          <div class="ticker-card">
+            <div class="trace-head"><span>Recent requests</span><em>UTC</em></div>
+            <div class="mini-ticker"><span class="mono">20:10:40</span><span><i class="dot dot-go" aria-hidden="true"></i>Go</span><span>DeepSeek V4.1 Flash</span><span class="num">136.6K</span></div>
+            <div class="mini-ticker"><span class="mono">20:10:32</span><span><i class="dot dot-go" aria-hidden="true"></i>Go</span><span>DeepSeek V4.1 Flash</span><span class="num">137.2K</span></div>
+            <div class="mini-ticker"><span class="mono">20:10:25</span><span><i class="dot dot-go" aria-hidden="true"></i>Go</span><span>DeepSeek V4.1 Flash</span><span class="num">136.2K</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section split reverse" id="evidence" aria-labelledby="evidence-title">
+        <div class="section-copy">
+          <p class="section-kicker">Quota evidence</p>
+          <h2 id="evidence-title">Quota, with the receipts.</h2>
+          <p>
+            Go's money meters are exact and come straight from Console. The free boundary is
+            different: it is counted per network, enforced in a private deployment limit, and has
+            no remaining-quota endpoint. The tracker shows the evidence it has — and labels the
+            rest as inference.
+          </p>
+          <ul class="check-list">
+            <li><span class="check" aria-hidden="true">✓</span>Go 5-hour, week, and month meters</li>
+            <li><span class="check" aria-hidden="true">✓</span>Server-observed free window and refusal boundaries</li>
+            <li><span class="check" aria-hidden="true">✓</span>512 marked inferred, never treated as official</li>
+          </ul>
+          <a class="text-link" href="https://github.com/Bilalmesk/opencode-usage-tracker#how-the-free-quota-actually-works-verified-2026-11-13--2026-11-18">Read the quota notes <span aria-hidden="true">→</span></a>
+        </div>
+
+        <div class="quota-board" aria-label="Quota evidence examples">
+          <div class="quota-demo">
+            <span class="demo-tag">Example values</span>
+            <span>limits are real · usage is illustrative</span>
+          </div>
+          <div class="quota-card">
+            <div class="quota-head"><span>Go · month</span><b class="exact-tag">Exact</b></div>
+            <div class="quota-number">40.7<span>%</span></div>
+            <div class="quota-meter" role="progressbar" aria-label="Go month meter demo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40.7"><i style="width: 40.7%"></i></div>
+            <div class="quota-meta"><span>$24.39 / $60.00</span><span>Resets Dec 20</span></div>
+          </div>
+          <div class="quota-card free-card">
+            <div class="quota-head"><span>Free · 24h window</span><b class="infer-tag">Inferred</b></div>
+            <div class="quota-number">79<span>/ 512</span></div>
+            <div class="quota-meter dashed" role="progressbar" aria-label="Free window demo against inferred boundary" aria-valuemin="0" aria-valuemax="512" aria-valuenow="79"><i style="width: 15.4%"></i></div>
+            <div class="quota-meta"><span>433 headroom at most</span><span>Boundary not published</span></div>
+          </div>
+          <div class="evidence-note"><span class="mono">boundary evidence</span><span>3 strongest refusal windows retained · confidence medium</span></div>
+        </div>
+      </section>
+
+      <section class="section privacy" id="privacy" aria-labelledby="privacy-title">
+        <div class="privacy-head">
+          <p class="section-kicker">Privacy architecture</p>
+          <h2 id="privacy-title">Private by architecture.</h2>
+          <p>
+            The tracker reads the SQLite database OpenCode already writes, then serves a local page.
+            That is the whole data path.
+          </p>
+        </div>
+
+        <div class="privacy-grid">
+          <div class="privacy-item">
+            <span class="privacy-icon" aria-hidden="true">01</span>
+            <h3>Read-only</h3>
+            <p>No writes into OpenCode, no migrations, no background daemon. Open the database, read it, close it.</p>
+          </div>
+          <div class="privacy-item">
+            <span class="privacy-icon" aria-hidden="true">02</span>
+            <h3>Loopback only</h3>
+            <p>The server binds to <code>127.0.0.1</code>. There is no tracker account and no public endpoint; the only outbound calls are the optional Console syncs you enable.</p>
+          </div>
+          <div class="privacy-item">
+            <span class="privacy-icon" aria-hidden="true">03</span>
+            <h3>Metadata only</h3>
+            <p>The live feed carries models, tokens, cost, and timestamps. Prompts, message text, tool payloads, and files stay out.</p>
+          </div>
+        </div>
+
+        <div class="data-path" aria-label="Local data path">
+          <div class="path-node"><span>OpenCode</span><b>opencode.db</b><small>WAL, read-only</small></div>
+          <span class="path-arrow" aria-hidden="true">→</span>
+          <div class="path-node accent"><span>Tracker</span><b>127.0.0.1:4319</b><small>Node 24 · no deps</small></div>
+          <span class="path-arrow" aria-hidden="true">→</span>
+          <div class="path-node"><span>Browser</span><b>your tab</b><small>SSE + JSON</small></div>
+          <span class="path-zero"><b>0</b><small>telemetry</small></span>
+        </div>
+      </section>
+
+      <section class="section providers" aria-labelledby="providers-title">
+        <div class="providers-head">
+          <div>
+            <p class="section-kicker">Coverage</p>
+            <h2 id="providers-title">One surface for every plan.</h2>
+          </div>
+          <p>Per-request history, per-model totals, session breakdowns, and daily activity — without switching dashboards.</p>
+        </div>
+
+        <ul class="provider-list">
+          <li><span class="provider-name"><i class="dot dot-free" aria-hidden="true"></i>OpenCode Free</span><span>Requests, tokens, refusals, inferred boundary</span><b>Free</b></li>
+          <li><span class="provider-name"><i class="dot dot-go" aria-hidden="true"></i>OpenCode Go</span><span>Exact 5h / week / month meters + local rows</span><b>Go</b></li>
+          <li><span class="provider-name"><i class="dot dot-zen" aria-hidden="true"></i>OpenCode Zen</span><span>Pay-as-you-go requests, tokens, cost</span><b>Zen</b></li>
+          <li><span class="provider-name"><i class="dot dot-external" aria-hidden="true"></i>External providers</span><span>Anthropic, OpenAI, Google, OpenRouter, Groq, …</span><b>API</b></li>
+        </ul>
+      </section>
+
+      <section class="install" id="install" aria-labelledby="install-title">
+        <div class="install-copy">
+          <p class="section-kicker">Run it locally</p>
+          <h2 id="install-title">Three lines. No install.</h2>
+          <p>
+            Node 24+ is the only requirement. The tracker uses the built-in SQLite module and
+            vanilla HTML/CSS/JS, so there is no dependency tree to audit.
+          </p>
+          <div class="install-links">
+            <a class="text-link" href="https://github.com/Bilalmesk/opencode-usage-tracker#run-it">Read the setup notes <span aria-hidden="true">→</span></a>
+            <a class="text-link" href="https://github.com/Bilalmesk/opencode-usage-tracker/blob/main/README.md">README <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+
+        <div class="terminal">
+          <div class="terminal-head">
+            <span><i class="window-dots" aria-hidden="true"><i></i><i></i><i></i></i> PowerShell / bash</span>
+            <button class="copy-button terminal-copy" type="button" command="--copy" commandfor="install-command">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8" /></svg>
+              <span>Copy<span class="sr-only"> install commands</span></span>
+            </button>
+            <span class="copy-tip" role="status" aria-live="polite"></span>
+          </div>
+          <pre aria-hidden="true"><code><span class="prompt">$</span> git clone https://github.com/Bilalmesk/opencode-usage-tracker.git
+<span class="prompt">$</span> cd opencode-usage-tracker
+<span class="prompt">$</span> node server.mjs --open</code></pre>
+          <span class="sr-only" id="install-command">git clone https://github.com/Bilalmesk/opencode-usage-tracker.git
+cd opencode-usage-tracker
+node server.mjs --open</span>
+          <div class="terminal-foot"><span>Dashboard</span><b>http://127.0.0.1:4319</b><span class="terminal-note">Ctrl+C to stop</span></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-brand">
+        <span class="brand-mark small" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M7 22V10l9 7 9-7v12" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </span>
+        <span>OpenCode Usage Tracker <em>v3.0.0</em></span>
+      </div>
+      <p>Local by design. No accounts, no cloud storage, no telemetry. Console sync is optional.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/Bilalmesk/opencode-usage-tracker">GitHub</a>
+        <a href="https://github.com/Bilalmesk/opencode-usage-tracker/releases">Releases</a>
+        <a href="https://github.com/Bilalmesk/opencode-usage-tracker/blob/main/CONTRIBUTING.md">Contributing</a>
+      </nav>
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
