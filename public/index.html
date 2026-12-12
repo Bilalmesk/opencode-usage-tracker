@@ -2573,6 +2573,93 @@
         font-weight: 550;
       }
 
+      .v2-peak-meta b {
+        padding: 1px 6px;
+        border: 1px solid var(--v2-line);
+        border-radius: 999px;
+        color: var(--faint);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-peak-meta b[data-state="peak"] {
+        border-color: rgba(251, 191, 36, 0.38);
+        background: rgba(251, 191, 36, 0.08);
+        color: var(--v2-amber);
+      }
+
+      .v2-peak-banner {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        margin-top: 12px;
+        padding: 11px 14px;
+        border: 1px solid rgba(251, 191, 36, 0.3);
+        border-radius: 14px;
+        background:
+          linear-gradient(90deg, rgba(251, 191, 36, 0.1), rgba(251, 191, 36, 0.025)),
+          var(--v2-panel);
+      }
+
+      .v2-peak-banner[hidden] {
+        display: none;
+      }
+
+      .v2-peak-badge {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 auto;
+        border: 1px solid rgba(251, 191, 36, 0.38);
+        border-radius: 10px;
+        background: rgba(251, 191, 36, 0.1);
+        color: var(--v2-amber);
+        font-family: var(--mono, ui-monospace, monospace);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .v2-peak-copy {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .v2-peak-copy strong {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 620;
+      }
+
+      .v2-peak-copy p {
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+
+      .v2-peak-banner .btn {
+        flex: 0 0 auto;
+      }
+
+      .v2-rule-note.v2-rule-warn {
+        color: var(--v2-amber);
+      }
+
+      @media (max-width: 620px) {
+        .v2-peak-banner {
+          flex-wrap: wrap;
+        }
+
+        .v2-peak-copy {
+          flex: 1 1 calc(100% - 52px);
+        }
+
+        .v2-peak-banner .btn {
+          margin-left: 47px;
+        }
+      }
+
       .v2-live-kpis {
         margin-top: 12px;
       }
@@ -4115,8 +4202,25 @@
             <span>Snapshot <b id="liveAge">–</b></span>
             <span>Console sync <b id="liveSyncAge">–</b></span>
             <span>Transport <b id="liveStreamNote">SSE /api/events</b></span>
+            <span class="v2-peak-meta" id="livePeakMeta" hidden>DeepSeek peak <b id="livePeakChip" data-state="off">–</b></span>
             <button class="btn" type="button" data-view-jump="free" data-scroll="quotaLabPanel">Quota evidence</button>
           </div>
+        </div>
+
+        <div
+          class="v2-peak-banner"
+          id="livePeakBanner"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          hidden
+        >
+          <span class="v2-peak-badge" aria-hidden="true">2×</span>
+          <div class="v2-peak-copy">
+            <strong id="livePeakTitle">DeepSeek peak pricing is active</strong>
+            <p id="livePeakText"></p>
+          </div>
+          <button class="btn" type="button" data-view-jump="go">Go meters</button>
         </div>
 
         <div class="v2-kpis v2-live-kpis">
@@ -4293,6 +4397,13 @@
                   <input type="number" id="ruleSpikeMin" min="1" max="1000" step="1" value="20" inputmode="numeric" aria-label="Minimum requests before the spike rule can fire" />
                   <span>req</span>
                 </div>
+              </div>
+              <div class="v2-rule" data-rule="peak">
+                <label class="v2-rule-toggle">
+                  <input type="checkbox" id="rulePeak" checked />
+                  <span><strong>Peak pricing</strong><em>DeepSeek is 2× on weekdays, 01–04 and 06–10 UTC</em></span>
+                </label>
+                <span class="v2-rule-note v2-rule-warn">Warn</span>
               </div>
             </div>
             <p class="v2-live-chart-note">

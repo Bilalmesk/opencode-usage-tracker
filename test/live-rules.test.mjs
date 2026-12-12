@@ -12,6 +12,10 @@ vm.runInContext(fs.readFileSync(path.join(root, "public/live-rules.js"), "utf8")
 
 const {
   evaluateLiveRules,
+  nextPeakWindow,
+  peakModel,
+  peakStatus,
+  peakWindowAt,
   resolveCooldowns,
   seedCooldownsFromAlerts,
   shouldDropLiveStream,
@@ -191,6 +195,127 @@ test("the spike volume floor is visible and configurable", () => {
   const allowed = evaluate(data, ruleSet);
   assert.equal(allowed.alerts.length, 1);
   assert.equal(allowed.alerts[0].title, "Usage spike detected");
+});
+
+test("DeepSeek peak windows follow weekdays in UTC", () => {
+  const mondayOneThirty = Date.UTC(2026, 11, 14, 1, 30);
+  const mondayFour = Date.UTC(2026, 11, 14, 4, 0);
+  const mondayFive = Date.UTC(2026, 11, 14, 5, 0);
+  const mondaySix = Date.UTC(2026, 11, 14, 6, 0);
+  const mondayNineFiftyNine = Date.UTC(2026, 11, 14, 9, 59);
+  const mondayTen = Date.UTC(2026, 11, 14, 10, 0);
+  const saturdayTwo = Date.UTC(2026, 11, 19, 2, 0);
+  const fridayNineFiftyNine = Date.UTC(2026, 11, 18, 9, 59);
+  const fridayTen = Date.UTC(2026, 11, 18, 10, 0);
+
+  assert.equal(peakWindowAt(mondayOneThirty).factor, 2);
+  assert.equal(peakWindowAt(mondayOneThirty).start, Date.UTC(2026, 11, 14, 1, 0));
+  assert.equal(peakWindowAt(mondayOneThirty).end, Date.UTC(2026, 11, 14, 4, 0));
+  assert.equal(peakWindowAt(mondayFour), null);
+  assert.equal(peakWindowAt(mondayFive), null);
+  assert.equal(peakWindowAt(mondaySix).factor, 2);
+  assert.equal(peakWindowAt(mondayNineFiftyNine).factor, 2);
+  assert.equal(peakWindowAt(mondayTen), null);
+  assert.equal(peakWindowAt(saturdayTwo), null);
+  assert.equal(peakWindowAt(fridayNineFiftyNine).factor, 2);
+  assert.equal(peakWindowAt(fridayTen), null);
+
+  assert.equal(peakModel("deepseek-v4.1-flash").label, "DeepSeek V4.1 Flash");
+  assert.equal(peakModel("deepseek-v4.1-flash-fast").label, "DeepSeek V4.1 Flash Fast");
+  assert.equal(peakModel("opencode-go/deepseek-v4-pro").label, "DeepSeek V4 Pro");
+  assert.equal(peakModel("deepseek-v4.1-flash-free"), null);
+  assert.equal(peakModel("claude-sonnet-4-5"), null);
+});
+
+test("next peak window skips evenings and weekends", () => {
+  const mondayMorning = Date.UTC(2026, 11, 14, 4, 30);
+  const mondayEvening = Date.UTC(2026, 11, 14, 10, 30);
+  const fridayAfterPeak = Date.UTC(2026, 11, 18, 10, 30);
+  const saturday = Date.UTC(2026, 11, 19, 2, 0);
+
+  assert.equal(
+    new Date(nextPeakWindow(mondayMorning).start).toISOString(),
+    "2026-12-14T06:00:00.000Z",
+  );
+  assert.equal(
+    new Date(nextPeakWindow(mondayEvening).start).toISOString(),
+    "2026-12-15T01:00:00.000Z",
+  );
+  assert.equal(
+    new Date(nextPeakWindow(fridayAfterPeak).start).toISOString(),
+    "2026-12-21T01:00:00.000Z",
+  );
+  assert.equal(
+    new Date(nextPeakWindow(saturday).start).toISOString(),
+    "2026-12-21T01:00:00.000Z",
+  );
+});
+
+test("peak status only counts recent paid DeepSeek requests", () => {
+  const now = Date.UTC(2026, 11, 14, 2, 0);
+  const live = {
+    recentRequests: [
+      { t: now - 5 * MINUTE, model: "deepseek-v4.1-flash-free", kind: "free", plan: "Free tier" },
+      { t: now - 10 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" },
+      { t: now - 15 * MINUTE, model: "deepseek-v4-pro", kind: "zen", plan: "Zen" },
+      { t: now - 20 * MINUTE, model: "deepseek-v4-pro", kind: "go", plan: "Go" },
+    ],
+  };
+  const status = peakStatus(live, now);
+  assert.equal(status.peakNow, true);
+  assert.equal(status.active, true);
+  assert.equal(
+    status.models.map((model) => model.id).join(","),
+    "deepseek-v4.1-flash,deepseek-v4-pro",
+  );
+  assert.equal(status.window.end, Date.UTC(2026, 11, 14, 4, 0));
+
+  const zenOnly = {
+    recentRequests: [{ t: now - 5 * MINUTE, model: "deepseek-v4-pro", kind: "zen", plan: "Zen" }],
+  };
+  assert.equal(peakStatus(zenOnly, now).active, false);
+});
+
+test("peak alert fires once per window and stays silent off-peak", () => {
+  const now = Date.UTC(2026, 11, 14, 2, 0);
+  const data = baseData();
+  data.live.recentRequests = [{ t: now - 5 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" }];
+
+  const first = evaluate(data, rules(), {}, now);
+  assert.equal(first.alerts.length, 1);
+  assert.equal(first.alerts[0].rule, "peak");
+  assert.equal(first.alerts[0].severity, "warn");
+  assert.match(first.alerts[0].body, /2× until 04:00 UTC/);
+  assert.match(first.alerts[0].body, /DeepSeek V4\.1 Flash/);
+
+  const sameWindow = evaluate(data, rules(), first.cooldowns, now + MINUTE);
+  assert.equal(sameWindow.alerts.length, 0);
+
+  const nextWindowData = baseData();
+  const nextWindow = Date.UTC(2026, 11, 14, 6, 5);
+  nextWindowData.live.recentRequests = [{ t: nextWindow - 5 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" }];
+  const nextWindowResult = evaluate(nextWindowData, rules(), first.cooldowns, nextWindow);
+  assert.equal(nextWindowResult.alerts.length, 1);
+
+  const offPeak = baseData();
+  const offPeakNow = Date.UTC(2026, 11, 14, 10, 5);
+  offPeak.live.recentRequests = [{ t: offPeakNow - 5 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" }];
+  const offPeakResult = evaluate(offPeak, rules(), {}, offPeakNow);
+  assert.equal(offPeakResult.alerts.length, 0);
+});
+
+test("the peak alert respects its rule toggle and ignores free variants", () => {
+  const now = Date.UTC(2026, 11, 14, 2, 0);
+  const data = baseData();
+  data.live.recentRequests = [{ t: now - 5 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" }];
+  const ruleSet = rules();
+  ruleSet.peak.enabled = false;
+  const result = evaluate(data, ruleSet, {}, now);
+  assert.equal(result.alerts.length, 0);
+
+  data.live.recentRequests = [{ t: now - 5 * MINUTE, model: "deepseek-v4.1-flash-free" }];
+  const freeOnly = evaluate(data, rules(), {}, now);
+  assert.equal(freeOnly.alerts.length, 0);
 });
 
 test("cooldown memory is seeded from persisted alerts for the upgrade path", () => {

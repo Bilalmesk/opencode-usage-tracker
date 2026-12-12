@@ -12,7 +12,23 @@
     goMonth: { enabled: true, warn: 80 },
     sync: { enabled: true },
     spike: { enabled: true, warn: 2, minRequests: 20 },
+    peak: { enabled: true },
   };
+
+  // OpenCode's Go model metadata marks DeepSeek with a 2x multiplier during
+  // 01:00-04:00 and 06:00-10:00 UTC, Monday-Friday. Weekends are off-peak.
+  // Free variants are $0 and are deliberately excluded.
+  const PEAK_FACTOR = 2;
+  const PEAK_RECENT_MS = 30 * 60_000;
+  const PEAK_WINDOWS = [
+    { startHour: 1, endHour: 4 },
+    { startHour: 6, endHour: 10 },
+  ];
+  const PEAK_MODELS = [
+    { id: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
+    { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
+    { id: "deepseek-v4.1-flash-fast", label: "DeepSeek V4.1 Flash Fast" },
+  ];
 
   const defaultFormat = {
     int: (value) => new Intl.NumberFormat().format(Math.round(Number(value) || 0)),
@@ -55,6 +71,97 @@
     return seedCooldownsFromAlerts(alerts);
   }
 
+  function peakModel(modelID) {
+    let id = String(modelID || "")
+      .toLowerCase()
+      .trim();
+    if (!id) return null;
+    if (id.includes("/")) id = id.split("/").pop();
+    if (!id || id.endsWith("-free")) return null;
+    const exact = PEAK_MODELS.find((model) => model.id === id);
+    if (exact) return exact;
+    for (const model of PEAK_MODELS) {
+      if (id.startsWith(`${model.id}-`)) return model;
+    }
+    return null;
+  }
+
+  function peakWindowForDay(dayStart, window) {
+    return {
+      start: dayStart + window.startHour * 3_600_000,
+      end: dayStart + window.endHour * 3_600_000,
+      factor: PEAK_FACTOR,
+      key: new Date(dayStart + window.startHour * 3_600_000).toISOString(),
+    };
+  }
+
+  function peakWindowAt(now) {
+    const time = Number(now) || Date.now();
+    const date = new Date(time);
+    const day = date.getUTCDay();
+    if (day === 0 || day === 6) return null;
+    const dayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    for (const window of PEAK_WINDOWS) {
+      const current = peakWindowForDay(dayStart, window);
+      if (time >= current.start && time < current.end) return current;
+    }
+    return null;
+  }
+
+  function nextPeakWindow(now) {
+    const time = Number(now) || Date.now();
+    const date = new Date(time);
+    const todayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    for (let offset = 0; offset <= 8; offset += 1) {
+      const dayStart = todayStart + offset * 86_400_000;
+      const day = new Date(dayStart).getUTCDay();
+      if (day === 0 || day === 6) continue;
+      for (const window of PEAK_WINDOWS) {
+        const current = peakWindowForDay(dayStart, window);
+        if (current.start > time) return current;
+      }
+    }
+    return null;
+  }
+
+  function peakModelsInUse(live, now) {
+    const time = Number(now) || Date.now();
+    const cutoff = time - PEAK_RECENT_MS;
+    const rows = live && Array.isArray(live.recentRequests) ? live.recentRequests : [];
+    const inUse = new Map();
+    for (const row of rows) {
+      if (!row) continue;
+      const plan = String(row.plan || "");
+      const isGo = row.kind === "go" || /^go\b/i.test(plan);
+      if (!isGo) continue;
+      const at = Number(row.t);
+      const rowTime = Number.isFinite(at) ? at : Date.parse(row.at);
+      if (!Number.isFinite(rowTime) || rowTime < cutoff || rowTime > time + 60_000) continue;
+      const model = peakModel(row.model || row.modelLabel);
+      if (!model) continue;
+      const previous = inUse.get(model.id);
+      if (!previous || rowTime > previous.lastAt) {
+        inUse.set(model.id, { ...model, lastAt: rowTime });
+      }
+    }
+    return [...inUse.values()];
+  }
+
+  function peakStatus(live, now) {
+    const time = Number(now) || Date.now();
+    const window = peakWindowAt(time);
+    const models = peakModelsInUse(live, time);
+    return {
+      peakNow: Boolean(window),
+      window,
+      nextWindow: window ? null : nextPeakWindow(time),
+      models,
+      active: Boolean(window && models.length),
+      recentMs: PEAK_RECENT_MS,
+      factor: PEAK_FACTOR,
+    };
+  }
+
   function shouldDropLiveStream(lastEventAt, now, refreshMs) {
     const last = Number(lastEventAt);
     if (!Number.isFinite(last) || last <= 0) return false;
@@ -72,14 +179,14 @@
     if (!rules || !live) return { alerts, cooldowns: next, changed: false };
     const inputs = live.alertInputs || {};
 
-    const fire = (rule, severity, title, body, action) => {
+    const fire = (rule, severity, title, body, action, cooldownKey = rule) => {
       const rank = SEVERITY_RANK[severity] || 0;
-      const previous = next[rule];
+      const previous = next[cooldownKey];
       if (previous) {
         const previousRank = Number.isFinite(Number(previous.rank)) ? Number(previous.rank) : -1;
         if (time - Number(previous.at) < ALERT_COOLDOWN_MS && rank <= previousRank) return;
       }
-      next[rule] = { at: time, rank };
+      next[cooldownKey] = { at: time, rank };
       alerts.push({
         id: `${rule}-${time}`,
         rule,
@@ -214,6 +321,29 @@
       }
     }
 
+    if (rules.peak && rules.peak.enabled) {
+      const peak = peakStatus(live, time);
+      if (peak.active && peak.window) {
+        const names = peak.models.map((model) => model.label).join(" + ");
+        const until = new Date(peak.window.end).toISOString().slice(11, 16);
+        fire(
+          "peak",
+          "warn",
+          "DeepSeek peak pricing is active",
+          `${names} used on Go in the last 30 minutes. Token prices are 2× until ${until} UTC, so the same tokens count twice against your allowance. Free models are unaffected.`,
+          { view: "live" },
+          `peak:${peak.window.key}`,
+        );
+      }
+    }
+
+    // Peak cooldown keys are per window, so prune them after a week.
+    for (const key of Object.keys(next)) {
+      if (key.startsWith("peak:") && time - Number(next[key].at) > 7 * 86_400_000) {
+        delete next[key];
+      }
+    }
+
     return { alerts, cooldowns: next, changed: alerts.length > 0 };
   }
 
@@ -222,6 +352,10 @@
     SEVERITY_RANK,
     RULE_DEFAULTS,
     evaluateLiveRules,
+    nextPeakWindow,
+    peakModel,
+    peakStatus,
+    peakWindowAt,
     resolveCooldowns,
     seedCooldownsFromAlerts,
     shouldDropLiveStream,

@@ -119,13 +119,14 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
 - **Alerts:** evaluated in the browser on every snapshot. Rules: free boundary
   (inferred limit; warn 80%, critical 95%; a current free refusal is critical),
   Go 5h/week/month meters (warn 80%, critical 95%), Console/Go sync error
-  (critical), and usage spike vs the 7-day request or cost average. The spike
-  rule is evaluated directly against its configured threshold, with a visible
-  20-request default floor. Alerts dedupe for 30 minutes unless severity rises;
-  this cooldown survives **Clear** and is seeded from retained alerts when
-  upgrading from an older build. A polite live region announces new alerts; the
-  bell shows unread counts and opens the notification center. `Open` jumps to
-  the relevant view (`Free tier` opens Quota Lab).
+  (critical), usage spike vs the 7-day request or cost average, and DeepSeek
+  peak pricing. The spike rule is evaluated directly against its configured
+  threshold, with a visible 20-request default floor. Alerts dedupe for 30
+  minutes unless severity rises; peak alerts fire once per peak window. This
+  cooldown survives **Clear** and is seeded from retained alerts when upgrading
+  from an older build. A polite live region announces new alerts; the bell shows
+  unread counts and opens the notification center. `Open` jumps to the relevant
+  view (`Free tier` opens Quota Lab).
 - **Browser notifications:** opt-in from the notification panel. Permission is
   requested only on that click, never on load, and notifications only fire
   while the page is open.
@@ -136,6 +137,24 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
 - **Privacy:** the live feed carries no prompts, message text, tool payloads,
   files, cookies, or tokens. Session titles are local-only and hidden by
   default. SSE is local HTTP; there are no new outbound calls.
+
+### Peak pricing
+
+DeepSeek models on OpenCode Go carry a **2× token-price multiplier** on
+**weekdays from 01:00–04:00 and 06:00–10:00 UTC**; weekends are off-peak. The
+Live view shows the current state next to the transport label and raises a
+warning when a peak-priced DeepSeek model was used on Go in the last 30
+minutes. The same tokens then count twice against the Go allowance. Free
+variants such as `deepseek-v4.1-flash-free` are $0 and do not trigger it, and
+the Console/Zen DeepSeek models do not carry the weekday multiplier.
+
+The schedule is encoded from the `multipliers` field in OpenCode's Go model
+metadata (`GET https://opencode.ai/zen/go/v1/models`). The Zen endpoint
+(`GET https://opencode.ai/zen/v1/models`) does not publish weekday multipliers.
+The warning is evaluated locally from `live.recentRequests`; it does not make
+an outbound call. The peak rule is enabled by default, can be switched off in
+**Alert rules**, and fires at most once per peak window so it does not repeat
+every snapshot.
 
 `/api/usage` includes a `live` block:
 

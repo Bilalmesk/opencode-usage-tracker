@@ -1268,6 +1268,71 @@
     waiting("liveHeatmap", "Waiting for the live snapshot…");
     waiting("liveTopSessions", "Waiting for the live snapshot…");
     waiting("liveTicker", "Waiting for the live snapshot…");
+    const peakMeta = $("livePeakMeta");
+    if (peakMeta) peakMeta.hidden = true;
+    const peakBanner = $("livePeakBanner");
+    if (peakBanner) peakBanner.hidden = true;
+  }
+
+  function clockLabel(ms, timeZone) {
+    return new Intl.DateTimeFormat([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone,
+    }).format(new Date(ms));
+  }
+
+  function renderLivePeak(data) {
+    const api = window.ocLiveRules;
+    const meta = $("livePeakMeta");
+    const chip = $("livePeakChip");
+    const banner = $("livePeakBanner");
+    if (!api || typeof api.peakStatus !== "function") {
+      if (meta) meta.hidden = true;
+      if (banner) banner.hidden = true;
+      return;
+    }
+    const status = api.peakStatus(data && data.live, Date.now());
+    const catalog = (data && data.models) || [];
+    const goDetected = Boolean(data && data.go && data.go.detected);
+    const usesPeakModel =
+      goDetected &&
+      catalog.some(
+        (model) => model.kind === "go" && api.peakModel && api.peakModel(model.id),
+      );
+    const relevant = status.models.length > 0 || usesPeakModel;
+    if (meta) meta.hidden = !relevant;
+    if (chip && relevant) {
+      chip.dataset.state = status.peakNow ? "peak" : "off";
+      if (status.peakNow && status.window) {
+        chip.textContent = `2× until ${clockLabel(status.window.end, "UTC")} UTC`;
+        chip.title = `DeepSeek peak pricing on Go ends at ${clockLabel(
+          status.window.end,
+          "UTC",
+        )} UTC (${clockLabel(status.window.end)} local).`;
+      } else {
+        chip.textContent = "off-peak";
+        chip.title = status.nextWindow
+          ? `Next DeepSeek peak on Go starts at ${clockLabel(
+              status.nextWindow.start,
+              "UTC",
+            )} UTC (${clockLabel(status.nextWindow.start)} local).`
+          : "DeepSeek peak pricing is inactive.";
+      }
+    }
+    if (!banner) return;
+    if (!status.active || !status.window) {
+      banner.hidden = true;
+      return;
+    }
+    const names = status.models.map((model) => model.label).join(" + ");
+    const untilUtc = clockLabel(status.window.end, "UTC");
+    const untilLocal = clockLabel(status.window.end);
+    const message = `${names} used on Go in the last 30 minutes. Token prices are 2× until ${untilUtc} UTC (${untilLocal} local), so the same tokens count twice against your allowance. Free models are unaffected.`;
+    const text = $("livePeakText");
+    if (text && text.textContent !== message) text.textContent = message;
+    banner.hidden = false;
   }
 
   function renderLive(data) {
@@ -1327,6 +1392,7 @@
     renderLiveHeatmap(live);
     renderLiveSessions(data);
     renderLiveTicker(data);
+    renderLivePeak(data);
     renderLiveAge();
   }
 
@@ -1392,6 +1458,7 @@
     goMonth: { toggle: "ruleGoMonth", warn: "ruleGoMonthWarn" },
     sync: { toggle: "ruleSync" },
     spike: { toggle: "ruleSpike", warn: "ruleSpikeWarn", min: "ruleSpikeMin" },
+    peak: { toggle: "rulePeak" },
   };
 
   function loadLiveRules() {
