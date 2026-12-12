@@ -15,17 +15,20 @@
     peak: { enabled: true },
   };
 
-  // OpenCode's Go model metadata marks DeepSeek with a 2x multiplier during
+  // https://opencode.ai/v2/docs/console/go/ lists 2x DeepSeek rates during
   // 01:00-04:00 and 06:00-10:00 UTC, Monday-Friday. Weekends are off-peak.
   // The window also labels free and Zen DeepSeek usage, where the price does
   // not change, so the copy must not claim every plan doubles.
   const PEAK_FACTOR = 2;
   const PEAK_RECENT_MS = 30 * 60_000;
+  const PEAK_LEAD_MS = 15 * 60_000;
   const PEAK_WINDOWS = [
     { startHour: 1, endHour: 4 },
     { startHour: 6, endHour: 10 },
   ];
   const PEAK_MODELS = [
+    { id: "deepseek-v4-flash-vision-exp", label: "DeepSeek V4 Flash Vision Exp" },
+    { id: "deepseek-v4-flash", label: "DeepSeek V4 Flash" },
     { id: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
     { id: "deepseek-v4.1-flash-fast", label: "DeepSeek V4.1 Flash Fast" },
     { id: "deepseek-v4.1-flash-ultra-fast", label: "DeepSeek V4.1 Flash Ultra Fast" },
@@ -59,8 +62,9 @@
     for (const alert of alerts || []) {
       const at = Number(alert && alert.at);
       if (!Number.isFinite(at)) continue;
-      if (!out[alert.rule] || at > out[alert.rule].at) {
-        out[alert.rule] = {
+      const key = alert.rule === "peak" ? alert.cooldownKey || alert.rule : alert.rule;
+      if (!out[key] || at > out[key].at) {
+        out[key] = {
           at,
           rank: SEVERITY_RANK[alert.severity] || 0,
         };
@@ -77,16 +81,13 @@
   function peakModel(modelID) {
     let id = String(modelID || "")
       .toLowerCase()
-      .trim();
+      .trim().replace(/\s+/g, "-");
     if (!id) return null;
     if (id.includes("/")) id = id.split("/").pop();
     if (!id) return null;
     const exact = PEAK_MODELS.find((model) => model.id === id);
     if (exact) return exact;
-    for (const model of PEAK_MODELS) {
-      if (id.startsWith(`${model.id}-`)) return model;
-    }
-    return null;
+    return PEAK_MODELS.find((model) => model.id === id.replace(/-\d{4}$/, "")) || null;
   }
 
   function peakWindowForDay(dayStart, window) {
@@ -140,9 +141,12 @@
       const model = peakModel(row.model || row.modelLabel);
       if (!model) continue;
       const previous = inUse.get(model.id);
-      if (!previous || rowTime > previous.lastAt) {
-        inUse.set(model.id, { ...model, lastAt: rowTime });
-      }
+      const paid = row.kind === "go" && !model.id.endsWith("-free");
+      inUse.set(model.id, {
+        ...model,
+        lastAt: Math.max(previous?.lastAt || 0, rowTime),
+        paid: paid || Boolean(previous?.paid),
+      });
     }
     return [...inUse.values()];
   }
@@ -151,10 +155,15 @@
     const time = Number(now) || Date.now();
     const window = peakWindowAt(time);
     const models = peakModelsInUse(live, time);
+    const paidModels = models.filter((model) => model.paid);
+    const nextWindow = window ? null : nextPeakWindow(time);
+    const soon = Boolean(nextWindow && nextWindow.start - time <= PEAK_LEAD_MS);
     return {
       peakNow: Boolean(window),
       window,
-      nextWindow: window ? null : nextPeakWindow(time),
+      nextWindow,
+      paidModels,
+      soon,
       models,
       active: Boolean(window && models.length),
       recentMs: PEAK_RECENT_MS,
@@ -167,6 +176,23 @@
     if (!Number.isFinite(last) || last <= 0) return false;
     const interval = Math.max(15_000, Math.max(2000, Number(refreshMs) || 5000) * 3);
     return Number(now) - last > interval;
+  }
+
+  function peakNotice(status, now) {
+    if (!status.paidModels.length || (!status.window && !status.soon)) return null;
+    const boundary = status.window ? status.window.end : status.nextWindow.start;
+    const minutes = Math.ceil((boundary - now) / 60_000);
+    const remaining = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+    const local = new Date(boundary).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    const utc = new Date(boundary).toISOString().slice(11, 16);
+    const models = status.paidModels.map((model) => model.label).join(", ");
+    const title = status.window ? "Go peak pricing · 2× allowance per token" : "Go peak pricing starts soon";
+    const change = status.window ? "Off-peak" : "2× rate";
+    return {
+      title,
+      summary: `${models} · ${status.window ? "2× now" : "2× soon"} · ${change} in ${remaining}`,
+      body: `${models} used on Go in the last 30 minutes. ${change} in ${remaining} at ${local} local (${utc} UTC). The same tokens use twice the allowance during peak hours.`,
+    };
   }
 
   function evaluateLiveRules(options) {
@@ -184,11 +210,12 @@
       const previous = next[cooldownKey];
       if (previous) {
         const previousRank = Number.isFinite(Number(previous.rank)) ? Number(previous.rank) : -1;
-        if (time - Number(previous.at) < ALERT_COOLDOWN_MS && rank <= previousRank) return;
+        if (rank <= previousRank && (rule === "peak" || time - Number(previous.at) < ALERT_COOLDOWN_MS)) return;
       }
       next[cooldownKey] = { at: time, rank };
       alerts.push({
         id: `${rule}-${time}`,
+        ...(rule === "peak" ? { cooldownKey } : {}),
         rule,
         severity,
         title,
@@ -323,14 +350,18 @@
 
     if (rules.peak && rules.peak.enabled) {
       const peak = peakStatus(live, time);
-      if (peak.active && peak.window) {
+      const notice = peakNotice(peak, time);
+      if (notice) {
+        const key = peak.window ? peak.window.key : `soon:${peak.nextWindow.key}`;
+        fire("peak", peak.window ? "warn" : "info", notice.title, notice.body, { view: "go" }, `peak:${key}`);
+      } else if (peak.active && peak.window) {
         const names = peak.models.map((model) => model.label).join(" + ");
         const until = new Date(peak.window.end).toISOString().slice(11, 16);
         fire(
           "peak",
-          "warn",
-          "DeepSeek peak window is active",
-          `${names} used in the last 30 minutes. The DeepSeek peak window runs until ${until} UTC. Only Go paid requests are billed 2×; free variants stay $0.`,
+          "info",
+          "DeepSeek schedule · no paid Go usage detected",
+          `${names} used in the last 30 minutes. Go peak pricing ends at ${until} UTC. The Go multiplier does not apply to these requests and free variants stay $0.`,
           { view: "live" },
           `peak:${peak.window.key}`,
         );
@@ -354,6 +385,7 @@
     evaluateLiveRules,
     nextPeakWindow,
     peakModel,
+    peakNotice,
     peakStatus,
     peakWindowAt,
     resolveCooldowns,

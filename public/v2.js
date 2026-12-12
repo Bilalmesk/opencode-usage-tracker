@@ -1293,7 +1293,8 @@
       if (banner) banner.hidden = true;
       return;
     }
-    const status = api.peakStatus(data && data.live, Date.now());
+    const now = Date.now();
+    const status = api.peakStatus(data && data.live, now);
     const catalog = (data && data.models) || [];
     const usesPeakModel = catalog.some(
       (model) => api.peakModel && api.peakModel(model.id),
@@ -1319,17 +1320,17 @@
       }
     }
     if (!banner) return;
-    if (!status.active || !status.window) {
-      banner.hidden = true;
-      return;
+    const notice = state.live.rules?.peak?.enabled && api.peakNotice(status, now);
+    banner.hidden = !notice;
+    if (!notice) return;
+    for (const [id, value] of [
+      ["peakBadge", status.soon ? "SOON" : "PEAK"],
+      ["livePeakTitle", notice.title],
+      ["livePeakText", notice.body],
+    ]) {
+      const node = $(id);
+      if (node && node.textContent !== value) node.replaceChildren(value);
     }
-    const names = status.models.map((model) => model.label).join(" + ");
-    const untilUtc = clockLabel(status.window.end, "UTC");
-    const untilLocal = clockLabel(status.window.end);
-    const message = `${names} used in the last 30 minutes. The DeepSeek peak window is active until ${untilUtc} UTC (${untilLocal} local). Only Go paid requests are billed 2×; free variants stay $0.`;
-    const text = $("livePeakText");
-    if (text && text.textContent !== message) text.textContent = message;
-    banner.hidden = false;
   }
 
   function renderLive(data) {
@@ -1378,6 +1379,7 @@
     const navCount = $("v2LiveCount");
     if (navCount) navCount.textContent = fmtCompact(one.requests);
 
+    renderLivePeak(data);
     // The Live widgets are rebuilt from the snapshot; skip that DOM work while
     // another view is on screen. setView("live") renders them on entry.
     if (section.classList.contains("v2-view-off")) {
@@ -1389,7 +1391,6 @@
     renderLiveHeatmap(live);
     renderLiveSessions(data);
     renderLiveTicker(data);
-    renderLivePeak(data);
     renderLiveAge();
   }
 
@@ -1695,7 +1696,10 @@
     const persist = () => {
       saveLiveRules();
       renderLiveRules();
-      if (state.data) evaluateLiveAlerts(state.data);
+      if (state.data) {
+        renderLivePeak(state.data);
+        evaluateLiveAlerts(state.data);
+      }
     };
     for (const [id, inputs] of Object.entries(LIVE_RULE_INPUTS)) {
       const toggle = $(inputs.toggle);

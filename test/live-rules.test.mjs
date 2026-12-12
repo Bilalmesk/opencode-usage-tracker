@@ -14,6 +14,7 @@ const {
   evaluateLiveRules,
   nextPeakWindow,
   peakModel,
+  peakNotice,
   peakStatus,
   peakWindowAt,
   resolveCooldowns,
@@ -301,9 +302,8 @@ test("peak alert fires once per window and stays silent off-peak", () => {
   assert.equal(first.alerts.length, 1);
   assert.equal(first.alerts[0].rule, "peak");
   assert.equal(first.alerts[0].severity, "warn");
-  assert.match(first.alerts[0].body, /peak window runs until 04:00 UTC/);
-  assert.match(first.alerts[0].body, /Only Go paid requests are billed 2×/);
-  assert.match(first.alerts[0].body, /free variants stay \$0/);
+  assert.match(first.alerts[0].body, /Off-peak in 2h 0m .*04:00 UTC/);
+  assert.match(first.alerts[0].title, /2× allowance per token/);
   assert.match(first.alerts[0].body, /DeepSeek V4\.1 Flash/);
 
   const sameWindow = evaluate(data, rules(), first.cooldowns, now + MINUTE);
@@ -320,6 +320,46 @@ test("peak alert fires once per window and stays silent off-peak", () => {
   offPeak.live.recentRequests = [{ t: offPeakNow - 5 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" }];
   const offPeakResult = evaluate(offPeak, rules(), {}, offPeakNow);
   assert.equal(offPeakResult.alerts.length, 0);
+});
+
+test("advance notice and peak warning each fire once across continuous use", () => {
+  const start = Date.UTC(2026, 11, 14, 6);
+  const data = baseData();
+  function at(minutes, cooldowns = {}) {
+    const now = start + minutes * MINUTE;
+    data.live.recentRequests = [{ t: now, kind: "go", model: "opencode-go/deepseek-v4-pro" }];
+    return evaluate(data, rules(), cooldowns, now);
+  }
+  assert.equal(at(-16).alerts.length, 0);
+  const early = at(-15);
+  assert.match(early.alerts[0].body, /2× rate in 15m/);
+  assert.equal(at(-1, early.cooldowns).alerts.length, 0);
+  const active = at(0, early.cooldowns);
+  assert.equal(active.alerts[0].severity, "warn");
+  assert.equal(at(90, active.cooldowns).alerts.length, 0);
+  assert.equal(at(120, resolveCooldowns({}, active.alerts)).alerts.length, 0);
+  assert.equal(at(240, active.cooldowns).alerts.length, 0);
+});
+
+test("only recent paid Go activity triggers the pricing banner", () => {
+  const now = Date.UTC(2026, 11, 14, 2);
+  const data = baseData();
+  const request = { t: now, model: "deepseek-v4-pro", kind: "go" };
+  data.live.recentRequests = [
+    { ...request, kind: "zen" },
+    { ...request, kind: "external" },
+    { ...request, model: "deepseek-v4.1-flash-free" },
+    { ...request, model: "deepseek-v4-pro-unknown" },
+    { ...request, t: now - 31 * MINUTE },
+  ];
+  assert.equal(peakNotice(peakStatus(data.live, now), now), null);
+  const info = evaluate(data, rules(), {}, now);
+  assert.equal(info.alerts[0].severity, "info");
+  data.live.recentRequests.unshift({ ...request, t: now - MINUTE });
+  const notice = peakNotice(peakStatus(data.live, now), now);
+  assert.match(notice.summary, /DeepSeek V4 Pro · 2× now/);
+  assert.doesNotMatch(notice.body, /Flash Free/);
+  assert.equal(evaluate(data, rules(), info.cooldowns, now).alerts[0].severity, "warn");
 });
 
 test("the peak alert respects its rule toggle and includes free variants", () => {

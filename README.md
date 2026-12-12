@@ -140,26 +140,23 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
 
 ### DeepSeek peak windows
 
-DeepSeek models on OpenCode Go carry a **2× token-price multiplier** on
-**weekdays from 01:00–04:00 and 06:00–10:00 UTC**; weekends are off-peak. The
-Live view shows the current state next to the transport label and raises a
-warning when any supported DeepSeek model was used in the last 30 minutes
-during the window. Supported IDs are `deepseek-v4.1-flash`,
-`deepseek-v4.1-flash-fast`, `deepseek-v4.1-flash-ultra-fast`,
-`deepseek-v4.1-flash-free`, and `deepseek-v4-pro`, including provider-prefixed
-and `-1017` variants.
+[OpenCode Go pricing](https://opencode.ai/v2/docs/console/go/) lists **2×
+allowance per token** for DeepSeek V4.1 Flash and V4 Pro on weekdays
+**01:00–04:00 and 06:00–10:00 UTC**. Weekends are off-peak. Waiting until
+the window ends halves the allowance used for the same mix of tokens.
+The tracker leaves measured token counts and Console totals unchanged.
 
-Only Go paid requests are billed 2×. Free variants stay $0, and Console/Zen
-DeepSeek models do not carry the weekday multiplier; the warning labels their
-usage during the window without claiming their price changes.
+The dashboard and compact widget show a countdown starting 15 minutes
+before peak pricing and throughout the window when a matching paid Go
+request appears among the last 50 requests within 30 minutes. The dashboard
+shows both local and UTC times. Live also shows the schedule and can log an
+informational notice for free or Zen activity. Those requests do not trigger
+the paid warning.
 
-The schedule is encoded from the `multipliers` field in OpenCode's Go model
-metadata (`GET https://opencode.ai/zen/go/v1/models`). The Zen endpoint
-(`GET https://opencode.ai/zen/v1/models`) does not publish weekday multipliers.
-The warning is evaluated locally from `live.recentRequests`; it does not make
-an outbound call. The peak rule is enabled by default, can be switched off in
-**Alert rules**, and fires at most once per peak window so it does not repeat
-every snapshot.
+The schedule is stored locally from the [Go model catalog](https://opencode.ai/zen/go/v1/models)
+(`cost.multipliers`). No extra network request is needed. Disable **Live →
+Alert rules → Peak window** to turn off the banners and notifications.
+The advance notice and paid warning each fire once per window.
 
 `/api/usage` includes a `live` block:
 

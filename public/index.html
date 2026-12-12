@@ -4112,6 +4112,22 @@
         </div>
       </section>
 
+      <div
+        class="v2-peak-banner"
+        id="livePeakBanner"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        hidden
+      >
+        <span id="peakBadge" class="v2-peak-badge" aria-hidden="true">PEAK</span>
+        <div class="v2-peak-copy">
+          <strong id="livePeakTitle">DeepSeek peak window is active</strong>
+          <p id="livePeakText"></p>
+        </div>
+        <button class="btn" type="button" data-view-jump="go">Go meters</button>
+      </div>
+
       <section class="v2-overview" id="overviewSection" data-view="overview" aria-label="Usage overview">
         <div class="v2-hero">
           <div>
@@ -4205,22 +4221,6 @@
             <span class="v2-peak-meta" id="livePeakMeta" hidden>DeepSeek peak <b id="livePeakChip" data-state="off">–</b></span>
             <button class="btn" type="button" data-view-jump="free" data-scroll="quotaLabPanel">Quota evidence</button>
           </div>
-        </div>
-
-        <div
-          class="v2-peak-banner"
-          id="livePeakBanner"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          hidden
-        >
-          <span class="v2-peak-badge" aria-hidden="true">PEAK</span>
-          <div class="v2-peak-copy">
-            <strong id="livePeakTitle">DeepSeek peak window is active</strong>
-            <p id="livePeakText"></p>
-          </div>
-          <button class="btn" type="button" data-view-jump="go">Go meters</button>
         </div>
 
         <div class="v2-kpis v2-live-kpis">
@@ -4401,7 +4401,7 @@
               <div class="v2-rule" data-rule="peak">
                 <label class="v2-rule-toggle">
                   <input type="checkbox" id="rulePeak" checked />
-                  <span><strong>Peak window</strong><em>DeepSeek weekdays 01–04 and 06–10 UTC · Go paid 2×</em></span>
+                  <span><strong>Peak window</strong><em>DeepSeek Go 2× · weekdays 01–04 and 06–10 UTC · 15 min advance notice</em></span>
                 </label>
                 <span class="v2-rule-note v2-rule-warn">Warn</span>
               </div>

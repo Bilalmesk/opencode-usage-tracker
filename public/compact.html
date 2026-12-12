@@ -400,6 +400,13 @@
       .status {
         border-color: rgba(255, 255, 255, 0.1);
       }
+      #peakNotice {
+        margin-bottom: 8px;
+        color: var(--warn);
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
     </style>
   </head>
   <body class="solid">
@@ -426,6 +433,7 @@
       <div id="error" class="error hidden">Could not read usage data.</div>
 
       <div id="content">
+        <div id="peakNotice" role="status" hidden></div>
         <div class="usage">
           <span class="big" id="used">–</span>
           <span class="of" id="rate">–</span>
@@ -453,6 +461,7 @@
       </div>
     </div>
 
+    <script src="/live-rules.js"></script>
     <script src="/palette.js"></script>
 
     <script>
@@ -663,6 +672,21 @@
         $("error").classList.add("hidden");
         $("content").classList.remove("hidden");
 
+        const peak = $("peakNotice");
+        const api = window.ocLiveRules;
+        let enabled = true;
+        try {
+          enabled = JSON.parse(localStorage.getItem("oc-live-rules"))?.peak?.enabled !== false;
+        } catch {
+          // Storage may be unavailable in an embedded widget.
+        }
+        const now = Date.now();
+        const notice = enabled && api?.peakNotice(api.peakStatus(next.live, now), now);
+        peak.hidden = !notice;
+        if (notice && peak.textContent !== notice.summary) {
+          peak.replaceChildren(notice.summary);
+          peak.title = notice.body;
+        }
         renderPlanAndTraffic(next);
         if (renderGoWidget(next)) return;
         if (renderAllWidget(next)) return;
