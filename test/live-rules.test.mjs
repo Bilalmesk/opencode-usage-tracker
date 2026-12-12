@@ -222,8 +222,16 @@ test("DeepSeek peak windows follow weekdays in UTC", () => {
 
   assert.equal(peakModel("deepseek-v4.1-flash").label, "DeepSeek V4.1 Flash");
   assert.equal(peakModel("deepseek-v4.1-flash-fast").label, "DeepSeek V4.1 Flash Fast");
+  assert.equal(
+    peakModel("deepseek-v4.1-flash-ultra-fast").label,
+    "DeepSeek V4.1 Flash Ultra Fast",
+  );
+  assert.equal(peakModel("deepseek-v4.1-flash-free").label, "DeepSeek V4.1 Flash Free");
   assert.equal(peakModel("opencode-go/deepseek-v4-pro").label, "DeepSeek V4 Pro");
-  assert.equal(peakModel("deepseek-v4.1-flash-free"), null);
+  assert.equal(
+    peakModel("deepseek/deepseek-v4.1-flash-1017").label,
+    "DeepSeek V4.1 Flash",
+  );
   assert.equal(peakModel("claude-sonnet-4-5"), null);
 });
 
@@ -251,7 +259,7 @@ test("next peak window skips evenings and weekends", () => {
   );
 });
 
-test("peak status only counts recent paid DeepSeek requests", () => {
+test("peak status counts recent DeepSeek requests across plans", () => {
   const now = Date.UTC(2026, 11, 14, 2, 0);
   const live = {
     recentRequests: [
@@ -259,6 +267,7 @@ test("peak status only counts recent paid DeepSeek requests", () => {
       { t: now - 10 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" },
       { t: now - 15 * MINUTE, model: "deepseek-v4-pro", kind: "zen", plan: "Zen" },
       { t: now - 20 * MINUTE, model: "deepseek-v4-pro", kind: "go", plan: "Go" },
+      { t: now - 40 * MINUTE, model: "deepseek-v4.1-flash-fast", kind: "go", plan: "Go" },
     ],
   };
   const status = peakStatus(live, now);
@@ -266,14 +275,21 @@ test("peak status only counts recent paid DeepSeek requests", () => {
   assert.equal(status.active, true);
   assert.equal(
     status.models.map((model) => model.id).join(","),
-    "deepseek-v4.1-flash,deepseek-v4-pro",
+    "deepseek-v4.1-flash-free,deepseek-v4.1-flash,deepseek-v4-pro",
   );
   assert.equal(status.window.end, Date.UTC(2026, 11, 14, 4, 0));
+
+  const freeOnly = {
+    recentRequests: [
+      { t: now - 5 * MINUTE, model: "deepseek-v4.1-flash-free", kind: "free", plan: "Free tier" },
+    ],
+  };
+  assert.equal(peakStatus(freeOnly, now).active, true);
 
   const zenOnly = {
     recentRequests: [{ t: now - 5 * MINUTE, model: "deepseek-v4-pro", kind: "zen", plan: "Zen" }],
   };
-  assert.equal(peakStatus(zenOnly, now).active, false);
+  assert.equal(peakStatus(zenOnly, now).active, true);
 });
 
 test("peak alert fires once per window and stays silent off-peak", () => {
@@ -285,7 +301,9 @@ test("peak alert fires once per window and stays silent off-peak", () => {
   assert.equal(first.alerts.length, 1);
   assert.equal(first.alerts[0].rule, "peak");
   assert.equal(first.alerts[0].severity, "warn");
-  assert.match(first.alerts[0].body, /2× until 04:00 UTC/);
+  assert.match(first.alerts[0].body, /peak window runs until 04:00 UTC/);
+  assert.match(first.alerts[0].body, /Only Go paid requests are billed 2×/);
+  assert.match(first.alerts[0].body, /free variants stay \$0/);
   assert.match(first.alerts[0].body, /DeepSeek V4\.1 Flash/);
 
   const sameWindow = evaluate(data, rules(), first.cooldowns, now + MINUTE);
@@ -304,7 +322,7 @@ test("peak alert fires once per window and stays silent off-peak", () => {
   assert.equal(offPeakResult.alerts.length, 0);
 });
 
-test("the peak alert respects its rule toggle and ignores free variants", () => {
+test("the peak alert respects its rule toggle and includes free variants", () => {
   const now = Date.UTC(2026, 11, 14, 2, 0);
   const data = baseData();
   data.live.recentRequests = [{ t: now - 5 * MINUTE, model: "deepseek-v4.1-flash", kind: "go", plan: "Go" }];
@@ -313,9 +331,14 @@ test("the peak alert respects its rule toggle and ignores free variants", () => 
   const result = evaluate(data, ruleSet, {}, now);
   assert.equal(result.alerts.length, 0);
 
-  data.live.recentRequests = [{ t: now - 5 * MINUTE, model: "deepseek-v4.1-flash-free" }];
+  data.live.recentRequests = [
+    { t: now - 5 * MINUTE, model: "deepseek-v4.1-flash-free", kind: "free", plan: "Free tier" },
+  ];
   const freeOnly = evaluate(data, rules(), {}, now);
-  assert.equal(freeOnly.alerts.length, 0);
+  assert.equal(freeOnly.alerts.length, 1);
+  assert.equal(freeOnly.alerts[0].rule, "peak");
+  assert.match(freeOnly.alerts[0].body, /DeepSeek V4\.1 Flash Free/);
+  assert.match(freeOnly.alerts[0].body, /free variants stay \$0/);
 });
 
 test("cooldown memory is seeded from persisted alerts for the upgrade path", () => {

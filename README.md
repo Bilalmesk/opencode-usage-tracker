@@ -119,8 +119,8 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
 - **Alerts:** evaluated in the browser on every snapshot. Rules: free boundary
   (inferred limit; warn 80%, critical 95%; a current free refusal is critical),
   Go 5h/week/month meters (warn 80%, critical 95%), Console/Go sync error
-  (critical), usage spike vs the 7-day request or cost average, and DeepSeek
-  peak pricing. The spike rule is evaluated directly against its configured
+  (critical), usage spike vs the 7-day request or cost average, and the DeepSeek
+  peak window. The spike rule is evaluated directly against its configured
   threshold, with a visible 20-request default floor. Alerts dedupe for 30
   minutes unless severity rises; peak alerts fire once per peak window. This
   cooldown survives **Clear** and is seeded from retained alerts when upgrading
@@ -138,15 +138,20 @@ read-only snapshot as every other view, streamed over Server-Sent Events.
   files, cookies, or tokens. Session titles are local-only and hidden by
   default. SSE is local HTTP; there are no new outbound calls.
 
-### Peak pricing
+### DeepSeek peak windows
 
 DeepSeek models on OpenCode Go carry a **2× token-price multiplier** on
 **weekdays from 01:00–04:00 and 06:00–10:00 UTC**; weekends are off-peak. The
 Live view shows the current state next to the transport label and raises a
-warning when a peak-priced DeepSeek model was used on Go in the last 30
-minutes. The same tokens then count twice against the Go allowance. Free
-variants such as `deepseek-v4.1-flash-free` are $0 and do not trigger it, and
-the Console/Zen DeepSeek models do not carry the weekday multiplier.
+warning when any supported DeepSeek model was used in the last 30 minutes
+during the window. Supported IDs are `deepseek-v4.1-flash`,
+`deepseek-v4.1-flash-fast`, `deepseek-v4.1-flash-ultra-fast`,
+`deepseek-v4.1-flash-free`, and `deepseek-v4-pro`, including provider-prefixed
+and `-1017` variants.
+
+Only Go paid requests are billed 2×. Free variants stay $0, and Console/Zen
+DeepSeek models do not carry the weekday multiplier; the warning labels their
+usage during the window without claiming their price changes.
 
 The schedule is encoded from the `multipliers` field in OpenCode's Go model
 metadata (`GET https://opencode.ai/zen/go/v1/models`). The Zen endpoint

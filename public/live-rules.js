@@ -17,7 +17,8 @@
 
   // OpenCode's Go model metadata marks DeepSeek with a 2x multiplier during
   // 01:00-04:00 and 06:00-10:00 UTC, Monday-Friday. Weekends are off-peak.
-  // Free variants are $0 and are deliberately excluded.
+  // The window also labels free and Zen DeepSeek usage, where the price does
+  // not change, so the copy must not claim every plan doubles.
   const PEAK_FACTOR = 2;
   const PEAK_RECENT_MS = 30 * 60_000;
   const PEAK_WINDOWS = [
@@ -26,8 +27,10 @@
   ];
   const PEAK_MODELS = [
     { id: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
-    { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
     { id: "deepseek-v4.1-flash-fast", label: "DeepSeek V4.1 Flash Fast" },
+    { id: "deepseek-v4.1-flash-ultra-fast", label: "DeepSeek V4.1 Flash Ultra Fast" },
+    { id: "deepseek-v4.1-flash-free", label: "DeepSeek V4.1 Flash Free" },
+    { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
   ];
 
   const defaultFormat = {
@@ -77,7 +80,7 @@
       .trim();
     if (!id) return null;
     if (id.includes("/")) id = id.split("/").pop();
-    if (!id || id.endsWith("-free")) return null;
+    if (!id) return null;
     const exact = PEAK_MODELS.find((model) => model.id === id);
     if (exact) return exact;
     for (const model of PEAK_MODELS) {
@@ -131,9 +134,6 @@
     const inUse = new Map();
     for (const row of rows) {
       if (!row) continue;
-      const plan = String(row.plan || "");
-      const isGo = row.kind === "go" || /^go\b/i.test(plan);
-      if (!isGo) continue;
       const at = Number(row.t);
       const rowTime = Number.isFinite(at) ? at : Date.parse(row.at);
       if (!Number.isFinite(rowTime) || rowTime < cutoff || rowTime > time + 60_000) continue;
@@ -329,8 +329,8 @@
         fire(
           "peak",
           "warn",
-          "DeepSeek peak pricing is active",
-          `${names} used on Go in the last 30 minutes. Token prices are 2× until ${until} UTC, so the same tokens count twice against your allowance. Free models are unaffected.`,
+          "DeepSeek peak window is active",
+          `${names} used in the last 30 minutes. The DeepSeek peak window runs until ${until} UTC. Only Go paid requests are billed 2×; free variants stay $0.`,
           { view: "live" },
           `peak:${peak.window.key}`,
         );

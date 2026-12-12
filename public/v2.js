@@ -1295,30 +1295,27 @@
     }
     const status = api.peakStatus(data && data.live, Date.now());
     const catalog = (data && data.models) || [];
-    const goDetected = Boolean(data && data.go && data.go.detected);
-    const usesPeakModel =
-      goDetected &&
-      catalog.some(
-        (model) => model.kind === "go" && api.peakModel && api.peakModel(model.id),
-      );
+    const usesPeakModel = catalog.some(
+      (model) => api.peakModel && api.peakModel(model.id),
+    );
     const relevant = status.models.length > 0 || usesPeakModel;
     if (meta) meta.hidden = !relevant;
     if (chip && relevant) {
       chip.dataset.state = status.peakNow ? "peak" : "off";
       if (status.peakNow && status.window) {
-        chip.textContent = `2× until ${clockLabel(status.window.end, "UTC")} UTC`;
-        chip.title = `DeepSeek peak pricing on Go ends at ${clockLabel(
+        chip.textContent = `Peak until ${clockLabel(status.window.end, "UTC")} UTC`;
+        chip.title = `The DeepSeek peak window ends at ${clockLabel(
           status.window.end,
           "UTC",
-        )} UTC (${clockLabel(status.window.end)} local).`;
+        )} UTC (${clockLabel(status.window.end)} local). Only Go paid requests are billed 2×; free variants stay $0.`;
       } else {
         chip.textContent = "off-peak";
         chip.title = status.nextWindow
-          ? `Next DeepSeek peak on Go starts at ${clockLabel(
+          ? `The next DeepSeek peak window starts at ${clockLabel(
               status.nextWindow.start,
               "UTC",
             )} UTC (${clockLabel(status.nextWindow.start)} local).`
-          : "DeepSeek peak pricing is inactive.";
+          : "The DeepSeek peak window is inactive.";
       }
     }
     if (!banner) return;
@@ -1329,7 +1326,7 @@
     const names = status.models.map((model) => model.label).join(" + ");
     const untilUtc = clockLabel(status.window.end, "UTC");
     const untilLocal = clockLabel(status.window.end);
-    const message = `${names} used on Go in the last 30 minutes. Token prices are 2× until ${untilUtc} UTC (${untilLocal} local), so the same tokens count twice against your allowance. Free models are unaffected.`;
+    const message = `${names} used in the last 30 minutes. The DeepSeek peak window is active until ${untilUtc} UTC (${untilLocal} local). Only Go paid requests are billed 2×; free variants stay $0.`;
     const text = $("livePeakText");
     if (text && text.textContent !== message) text.textContent = message;
     banner.hidden = false;
