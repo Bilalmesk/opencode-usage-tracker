@@ -1,5 +1,8 @@
 # OpenCode Usage Tracker
 
+> This project is not built by, endorsed by, or affiliated with the OpenCode team.
+> It is an independent tool that reads OpenCode's own local data.
+
 [![CI](https://github.com/Bilalmesk/opencode-usage-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/Bilalmesk/opencode-usage-tracker/actions/workflows/ci.yml)
 
 A local, read-only dashboard for **OpenCode free-tier, Go, Zen, and external-provider usage**.
