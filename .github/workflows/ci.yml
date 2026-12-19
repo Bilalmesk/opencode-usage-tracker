@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["24.x"]
+        node: ["24.x", "26.x"]
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -35,7 +35,16 @@ jobs:
         run: node --version && npm --version
 
       - name: Syntax check
-        run: node --check server.mjs
+        run: |
+          node --check server.mjs
+          node --check public/v2.js
+          node --check public/live-rules.js
+          node --check public/insights.js
+          node --check public/sanitize.js
+          node --check public/palette.js
 
       - name: Run tests
         run: npm test
+
+      - name: Verify the dashboard scripts parse in a browser-style VM
+        run: node --test test/syntax.test.mjs

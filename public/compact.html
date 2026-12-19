@@ -407,6 +407,25 @@
         font-weight: 600;
         line-height: 1.4;
       }
+      .peak-badge {
+        flex: 0 0 auto;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(251, 191, 36, 0.55);
+        background: rgba(251, 191, 36, 0.14);
+        color: #fde68a;
+        font: 600 10.5px/1.2 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+      }
+      .peak-badge[data-state="off"] {
+        border-color: var(--line);
+        background: rgba(148, 163, 184, 0.1);
+        color: var(--muted);
+      }
+      .peak-badge[hidden] {
+        display: none;
+      }
     </style>
   </head>
   <body class="solid">
@@ -427,6 +446,7 @@
           <a href="/" target="_blank" rel="noreferrer" title="Open the full dashboard">OpenCode Usage</a>
           <span class="plan-chip" id="planChip">–</span>
         </div>
+        <span class="peak-badge" id="peakBadge" role="status" title="Peak pricing state for the active model" hidden>–</span>
         <span class="status" id="status"><span class="dot"></span><span id="statusText">…</span></span>
       </div>
 
@@ -463,6 +483,7 @@
 
     <script src="/live-rules.js"></script>
     <script src="/palette.js"></script>
+    <script src="/sanitize.js"></script>
 
     <script>
       "use strict";
@@ -673,20 +694,34 @@
         $("content").classList.remove("hidden");
 
         const peak = $("peakNotice");
+        const badge = $("peakBadge");
         const api = window.ocLiveRules;
         let enabled = true;
+        let peakConfig = null;
+        let showCountdown = false;
+        let alwaysShow = false;
         try {
-          enabled = JSON.parse(localStorage.getItem("oc-live-rules"))?.peak?.enabled !== false;
+          const stored = JSON.parse(localStorage.getItem("oc-live-rules"));
+          enabled = stored?.peak?.enabled !== false;
+          peakConfig = stored?.peak?.config || null;
+          // `oc-peak-prefs` shares the dashboard's badge preferences.
+          const prefs = JSON.parse(localStorage.getItem("oc-peak-prefs") || "null");
+          if (prefs && typeof prefs === "object") {
+            showCountdown = prefs.showCountdown === true;
+            alwaysShow = prefs.alwaysShow === true;
+          }
         } catch {
           // Storage may be unavailable in an embedded widget.
         }
         const now = Date.now();
-        const notice = enabled && api?.peakNotice(api.peakStatus(next.live, now), now);
+        const peakState = enabled && api?.peakStatus ? api.peakStatus(next.live, now, peakConfig) : null;
+        const notice = enabled && api?.peakNotice ? api.peakNotice(peakState, now) : null;
         peak.hidden = !notice;
         if (notice && peak.textContent !== notice.summary) {
           peak.replaceChildren(notice.summary);
           peak.title = notice.body;
         }
+        renderPeakBadge(badge, api, peakState, peakConfig, now, { showCountdown, alwaysShow });
         renderPlanAndTraffic(next);
         if (renderGoWidget(next)) return;
         if (renderAllWidget(next)) return;
@@ -795,6 +830,50 @@
           $("resetAt").removeAttribute("title");
         }
         tick();
+      }
+
+      /**
+       * Header pill for the active model: PEAK while inside a configured
+       * window, OFF-PEAK otherwise. Hidden unless a tracked model is in use
+       * (or "always show" is on) and the peak rule is enabled.
+       */
+      function renderPeakBadge(badge, api, status, config, now, prefs) {
+        if (!badge) return;
+        if (!status || !api || typeof api.normalizePeakConfig !== "function") {
+          badge.hidden = true;
+          return;
+        }
+        const resolved = api.normalizePeakConfig(config);
+        const used = Array.isArray(status.models) ? status.models : [];
+        const known = used.length > 0;
+        if (!known && !prefs.alwaysShow) {
+          badge.hidden = true;
+          return;
+        }
+        const peak = Boolean(status.peakNow);
+        let label = peak ? "[PEAK]" : "[OFF-PEAK]";
+        if (prefs.showCountdown && typeof api.nextBadgeChange === "function") {
+          const next = api.nextBadgeChange(now, resolved);
+          const countdown = next ? api.formatCountdown(next, now) : undefined;
+          if (countdown) label += ` ${countdown}`;
+        }
+        badge.hidden = false;
+        badge.dataset.state = peak ? "peak" : "off";
+        badge.textContent = label;
+        const when = peak && status.window ? status.window.end : status.nextWindow ? status.nextWindow.start : null;
+        const date = when ? new Date(when) : null;
+        const clock = date
+          ? `${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} local (${date
+              .toISOString()
+              .slice(11, 16)} UTC)`
+          : null;
+        badge.title = when
+          ? peak
+            ? `Peak pricing until ${clock}`
+            : `Off-peak until ${clock}`
+          : peak
+            ? "Peak pricing"
+            : "Off-peak";
       }
 
       function tick() {

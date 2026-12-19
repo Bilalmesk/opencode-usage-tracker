@@ -3771,8 +3771,14 @@
         }
 
         body.v2 .topbar-right .pill#planPill,
-        body.v2 .topbar-right .pill#statusPill {
+        body.v2 .topbar-right .pill#statusPill,
+        body.v2 .topbar-right a[href^="/api/export"] {
           display: none;
+        }
+
+        .v2-peak-toggle {
+          font-size: 10px;
+          padding: 4px 7px;
         }
 
         .v2-live-hero {
@@ -3880,6 +3886,417 @@
         }
       }
 
+      /* ---------------- Insights view ---------------- */
+
+      .v2-insights {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .v2-insights-hero {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 18px;
+        flex-wrap: wrap;
+        padding: 6px 2px 0;
+      }
+
+      .v2-insights-hero h1 {
+        margin: 6px 0 8px;
+        font-size: clamp(26px, 3.4vw, 40px);
+        letter-spacing: -0.035em;
+        line-height: 1.05;
+      }
+
+      .v2-insights-hero p {
+        margin: 0;
+        max-width: 68ch;
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+
+      .v2-insights-hero-meta {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .v2-insights-grid {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 18px;
+      }
+
+      .v2-insights-grid > .span-4 {
+        grid-column: span 4;
+      }
+
+      .v2-insights-grid > .span-5 {
+        grid-column: span 5;
+      }
+
+      .v2-insights-grid > .span-6 {
+        grid-column: span 6;
+      }
+
+      .v2-insights-grid > .span-7 {
+        grid-column: span 7;
+      }
+
+      .v2-insights-grid > .span-12 {
+        grid-column: span 12;
+      }
+
+      .v2-insights-panel[hidden] {
+        display: none;
+      }
+
+      .v2-insights-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .v2-tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 5px;
+        border-radius: 14px;
+        border: 1px solid var(--v2-line);
+        background: var(--v2-panel);
+        width: fit-content;
+        max-width: 100%;
+      }
+
+      .v2-tabs button {
+        border: 0;
+        border-radius: 10px;
+        padding: 8px 14px;
+        background: transparent;
+        color: var(--muted);
+        font: 600 12.5px/1 inherit;
+        cursor: pointer;
+        min-height: 36px;
+      }
+
+      .v2-tabs button:hover {
+        color: var(--text);
+        background: var(--v2-soft);
+      }
+
+      .v2-tabs button.active {
+        color: #fff;
+        background: linear-gradient(135deg, #7c3aed, #8b5cf6);
+      }
+
+      html[data-theme="light"] .v2-tabs button.active {
+        color: #fff;
+      }
+
+      .v2-tabs button:focus-visible {
+        outline: 2px solid var(--v2-cyan);
+        outline-offset: 2px;
+      }
+
+      .v2-stat-big {
+        font-size: clamp(28px, 3.2vw, 40px);
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1.05;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-stat-notes {
+        display: grid;
+        gap: 6px;
+        margin-top: 12px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+
+      .v2-stat-notes .row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 4px 0;
+        border-top: 1px solid var(--v2-line);
+      }
+
+      .v2-stat-notes .row strong {
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+
+      .v2-peak-toggle {
+        cursor: default;
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        white-space: nowrap;
+        border-color: rgba(251, 191, 36, 0.55);
+        background: rgba(251, 191, 36, 0.14);
+        color: #fde68a;
+      }
+
+      html[data-theme="light"] .v2-peak-toggle {
+        background: rgba(180, 83, 9, 0.12);
+        border-color: rgba(180, 83, 9, 0.45);
+        color: #92400e;
+      }
+
+      .v2-peak-toggle[data-state="off"] {
+        border-color: var(--v2-line);
+        background: var(--v2-soft);
+        color: var(--muted);
+      }
+
+      .v2-peak-config {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .v2-peak-field {
+        display: grid;
+        gap: 6px;
+      }
+
+      .v2-peak-field label {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .v2-peak-field label strong {
+        color: var(--text);
+      }
+
+      .v2-peak-field textarea {
+        width: 100%;
+        min-height: 76px;
+        resize: vertical;
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--v2-line);
+        background: var(--v2-soft);
+        color: var(--text);
+        font: 12.5px/1.5 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .v2-peak-field textarea:focus-visible {
+        outline: 2px solid var(--v2-cyan);
+        outline-offset: 1px;
+      }
+
+      .v2-peak-options {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        align-items: center;
+      }
+
+      .v2-peak-actions {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .v2-peak-actions .v2-live-chart-note {
+        margin: 0;
+      }
+
+      .v2-gap-bars {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        align-items: end;
+        gap: 10px;
+        min-height: 170px;
+        padding: 8px 2px 0;
+      }
+
+      .v2-gap-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .v2-gap-col .bar {
+        width: 100%;
+        max-width: 72px;
+        min-height: 4px;
+        border-radius: 8px 8px 3px 3px;
+        background: linear-gradient(180deg, #a78bfa, #6d3ef0);
+      }
+
+      .v2-gap-col .count {
+        font-weight: 650;
+        font-size: 12.5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-gap-col .label {
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .v2-gap-legend {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .v2-git-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .v2-git-stat {
+        padding: 9px 10px;
+        border-radius: 12px;
+        border: 1px solid var(--v2-line);
+        background: var(--v2-soft);
+      }
+
+      .v2-git-stat span {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .v2-git-stat strong {
+        display: block;
+        font-size: 19px;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .v2-git-stat.warn strong {
+        color: var(--v2-amber);
+      }
+
+      .v2-git-ops {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+
+      .v2-git-ops .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--v2-line);
+        background: var(--v2-soft);
+        font: 11.5px/1.3 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: var(--muted);
+      }
+
+      .v2-git-ops .chip b {
+        color: var(--text);
+        font-weight: 650;
+      }
+
+      .v2-git-recent {
+        list-style: none;
+        margin: 12px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .v2-git-recent li {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        flex-wrap: wrap;
+      }
+
+      .v2-git-recent code {
+        color: var(--text);
+        font-size: 11.5px;
+      }
+
+      .v2-git-recent .flag {
+        color: var(--v2-amber);
+        font-weight: 600;
+      }
+
+      .v2-turns-table td,
+      .v2-turns-table th {
+        white-space: nowrap;
+      }
+
+      .v2-turns-table td.model {
+        white-space: normal;
+        min-width: 160px;
+      }
+
+      .v2-turns-table .sub {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .v2-hidden-title {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--v2-line);
+        background: var(--v2-soft);
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      @media (max-width: 980px) {
+        .v2-insights-grid > .span-4,
+        .v2-insights-grid > .span-5,
+        .v2-insights-grid > .span-6,
+        .v2-insights-grid > .span-7 {
+          grid-column: span 12;
+        }
+
+        .v2-peak-config {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .v2-gap-bars {
+          gap: 4px;
+        }
+
+        .v2-gap-col .label {
+          font-size: 9.5px;
+        }
+
+        .v2-git-stats {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .v2-tabs {
+          width: 100%;
+          overflow-x: auto;
+          flex-wrap: nowrap;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         body.v2 [data-view]:not(.v2-view-off) {
           animation: none;
@@ -3972,6 +4389,14 @@
           </svg>
           History
         </button>
+        <button type="button" data-view="insights">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M4 19h16" />
+            <path d="M6 16V9M11 16V5M16 16v-4M21 16V7" />
+          </svg>
+          Insights
+          <span class="v2-count" id="v2InsightsCount">–</span>
+        </button>
         <button type="button" data-view="console">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -3991,7 +4416,7 @@
           <span aria-hidden="true">↻</span>
         </button>
         <a class="v2-side-link" href="https://github.com/Bilalmesk/opencode-usage-tracker" target="_blank" rel="noreferrer">
-          GitHub · v3
+          GitHub · v3.1
         </a>
       </div>
     </aside>
@@ -4060,6 +4485,14 @@
               </svg>
               <b class="v2-bell-badge" id="liveBellCount" aria-hidden="true" hidden>0</b>
             </button>
+            <span
+              class="pill v2-peak-toggle"
+              id="peakPill"
+              role="status"
+              aria-live="off"
+              title="Peak pricing state for the active model"
+              hidden
+            >–</span>
             <span class="pill plan-badge" id="planPill" title="Active plan">Free</span>
           <span class="pill" id="statusPill" aria-live="polite"><span class="dot"></span><span id="statusText">Loading…</span></span>
           <span class="pill" id="updatedPill" title="Last successful read">Updated –</span>
@@ -4411,6 +4844,283 @@
               requested only from the button in the notification panel, and only fire while this page is open.
             </p>
           </article>
+
+          <article class="card v2-panel span-12" id="peakConfigPanel">
+            <div class="card-head">
+              <div>
+                <h2>Peak schedule</h2>
+                <p>Windows (UTC) and models that show the PEAK badge and drive the peak alert. Defaults cover DeepSeek Go 2× pricing; tailor them for any provider.</p>
+              </div>
+              <span class="pill" id="peakConfigState">Defaults</span>
+            </div>
+            <div class="v2-peak-config">
+              <div class="v2-peak-field">
+                <label for="peakWindowsInput"><strong>Windows</strong> · one <code>HH:MM-HH:MM</code> UTC range per line. An end at or before the start wraps midnight.</label>
+                <textarea id="peakWindowsInput" rows="3" spellcheck="false" placeholder="01:00-04:00&#10;06:00-10:00"></textarea>
+              </div>
+              <div class="v2-peak-field">
+                <label for="peakModelsInput"><strong>Models</strong> · one model id or prefix per line. Matching is case-insensitive and ignores <code>provider/</code> and trailing <code>-YYYY</code> dates.</label>
+                <textarea id="peakModelsInput" rows="3" spellcheck="false" placeholder="deepseek-v4.1-flash"></textarea>
+              </div>
+              <div class="v2-peak-options">
+                <label class="v2-live-toggle">
+                  <input type="checkbox" id="peakWeekdaysOnly" checked />
+                  Weekdays only (weekends always off-peak)
+                </label>
+                <label class="v2-live-toggle">
+                  <input type="checkbox" id="peakShowCountdown" />
+                  Show countdown in the badge
+                </label>
+                <label class="v2-live-toggle">
+                  <input type="checkbox" id="peakAlwaysShow" />
+                  Always show the badge for the active model
+                </label>
+              </div>
+              <div class="v2-peak-actions">
+                <button class="btn" id="peakApplyBtn" type="button">Apply schedule</button>
+                <button class="btn" id="peakResetBtn" type="button">Reset to DeepSeek defaults</button>
+                <span class="v2-live-chart-note" id="peakConfigNote" role="status"></span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="v2-insights" id="insightsSection" data-view="insights" aria-label="Usage insights">
+        <div class="v2-insights-hero">
+          <div>
+            <span class="v2-kicker"><span class="dot"></span> Insights</span>
+            <h1>What each turn really costs.</h1>
+            <p id="insightsSub">Latency, prompt-cache reuse, turn rhythm, and activity by agent, project, and repository.</p>
+          </div>
+          <div class="v2-insights-hero-meta">
+            <span class="pill" id="insightsPill">–</span>
+            <label class="v2-live-toggle">
+              <input type="checkbox" id="insightsHideNames" checked />
+              Hide session names
+            </label>
+          </div>
+        </div>
+
+        <div class="v2-kpis" id="insightsKpis"></div>
+
+        <div class="v2-tabs" role="tablist" aria-label="Insight sections" id="insightsTabs">
+          <button type="button" role="tab" id="insightsTabTurns" aria-controls="insightsPanelTurns" aria-selected="true" class="active" data-insights-tab="turns">Turns</button>
+          <button type="button" role="tab" id="insightsTabLatency" aria-controls="insightsPanelLatency" aria-selected="false" data-insights-tab="latency">Latency</button>
+          <button type="button" role="tab" id="insightsTabCache" aria-controls="insightsPanelCache" aria-selected="false" data-insights-tab="cache">Cache</button>
+          <button type="button" role="tab" id="insightsTabContext" aria-controls="insightsPanelContext" aria-selected="false" data-insights-tab="context">Context</button>
+          <button type="button" role="tab" id="insightsTabActivity" aria-controls="insightsPanelActivity" aria-selected="false" data-insights-tab="activity">Activity</button>
+        </div>
+
+        <div class="v2-insights-panel" id="insightsPanelTurns" role="tabpanel" aria-labelledby="insightsTabTurns" data-insights-panel="turns">
+          <article class="card v2-panel span-12">
+            <div class="card-head">
+              <div>
+                <h2>Recent turns</h2>
+                <p id="insightsTurnsSub">One row per prompt and its reply: model, tokens, cache hit, first-token wait, speed, and cost. Prompt text is never shown.</p>
+              </div>
+              <span class="pill" id="insightsTurnsCount">–</span>
+            </div>
+            <div class="table-wrap">
+              <table class="go-table v2-turns-table" id="insightsTurnsTable">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th class="col-model">Model</th>
+                    <th>Agent</th>
+                    <th class="num">Steps</th>
+                    <th class="num">Prompt</th>
+                    <th class="num">Tokens</th>
+                    <th class="num" title="Cache-read share of the turn's prompt">Cache</th>
+                    <th class="num" title="Request dispatch to first streamed token">TTFT</th>
+                    <th class="num" title="Output + reasoning tokens per second while decoding">Tok/s</th>
+                    <th class="num" title="Output + reasoning tokens per second over the whole request">Req/s</th>
+                    <th class="num">Gap</th>
+                    <th class="num">Cost</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="empty hidden" id="insightsTurnsEmpty">No completed turns in this window yet.</div>
+          </article>
+        </div>
+
+        <div class="v2-insights-panel" id="insightsPanelLatency" role="tabpanel" aria-labelledby="insightsTabLatency" data-insights-panel="latency" hidden>
+          <div class="v2-insights-grid">
+            <article class="card v2-panel span-4">
+              <div class="card-head"><div><h2>First token</h2><p>TTFT p50 · p90 · p99, dispatch to first streamed token.</p></div></div>
+              <div class="v2-stat-big" id="insightsTtft">–</div>
+              <div class="v2-stat-notes" id="insightsTtftNotes"></div>
+            </article>
+            <article class="card v2-panel span-4">
+              <div class="card-head"><div><h2>Decode speed</h2><p>Output + reasoning tokens per second while decoding.</p></div></div>
+              <div class="v2-stat-big" id="insightsTps">–</div>
+              <div class="v2-stat-notes" id="insightsTpsNotes"></div>
+            </article>
+            <article class="card v2-panel span-4">
+              <div class="card-head"><div><h2>Request speed</h2><p>Tokens per second across dispatch to the last chunk.</p></div></div>
+              <div class="v2-stat-big" id="insightsRtps">–</div>
+              <div class="v2-stat-notes" id="insightsRtpsNotes"></div>
+            </article>
+          </div>
+          <article class="card v2-panel span-12">
+            <div class="card-head">
+              <div>
+                <h2>Latency by model</h2>
+                <p id="insightsLatencySub">Only steps whose host recorded timestamps contribute. Groups under the sample floor are flagged.</p>
+              </div>
+              <span class="pill" id="insightsLatencyPill">–</span>
+            </div>
+            <div class="table-wrap">
+              <table class="go-table" id="insightsLatencyTable">
+                <thead>
+                  <tr>
+                    <th class="col-model">Model</th>
+                    <th>Variant</th>
+                    <th class="num">Steps</th>
+                    <th class="num">TTFT p50</th>
+                    <th class="num">TTFT p90</th>
+                    <th class="num">TTFT p99</th>
+                    <th class="num">Tok/s p50</th>
+                    <th class="num">Tok/s p90</th>
+                    <th class="num">Req/s p50</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="empty hidden" id="insightsLatencyEmpty">No timed steps in this window. Timing fields are recorded by newer OpenCode versions.</div>
+          </article>
+        </div>
+
+        <div class="v2-insights-panel" id="insightsPanelCache" role="tabpanel" aria-labelledby="insightsTabCache" data-insights-panel="cache" hidden>
+          <div class="v2-insights-grid">
+            <article class="card v2-panel span-4">
+              <div class="card-head"><div><h2>Reuse</h2><p>Cache-read share of every prompt token sent.</p></div></div>
+              <div class="v2-stat-big" id="insightsCacheReuse">–</div>
+              <div class="v2-stat-notes" id="insightsCacheReuseNotes"></div>
+            </article>
+            <article class="card v2-panel span-4">
+              <div class="card-head"><div><h2>Expired cache</h2><p>Tokens that were cached before a step and missed after it.</p></div></div>
+              <div class="v2-stat-big" id="insightsCacheDrops">–</div>
+              <div class="v2-stat-notes" id="insightsCacheDropsNotes"></div>
+            </article>
+            <article class="card v2-panel span-4">
+              <div class="card-head"><div><h2>Idle before a drop</h2><p>Average gap between the previous reply and the step that missed.</p></div></div>
+              <div class="v2-stat-big" id="insightsCacheIdle">–</div>
+              <div class="v2-stat-notes" id="insightsCacheIdleNotes"></div>
+            </article>
+          </div>
+          <article class="card v2-panel span-12">
+            <div class="card-head">
+              <div>
+                <h2>Cache drops by model</h2>
+                <p>Consecutive steps of the same session, provider, model, and variant where the cache read fell. Small OpenAI reads (1–2k) are ignored.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="go-table" id="insightsCacheTable">
+                <thead>
+                  <tr>
+                    <th class="col-model">Model</th>
+                    <th class="num">Drop events</th>
+                    <th class="num">Tokens lost</th>
+                    <th class="num">Share of cache tokens</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="empty hidden" id="insightsCacheEmpty">No cache drops detected in this window. That is good news.</div>
+          </article>
+        </div>
+
+        <div class="v2-insights-panel" id="insightsPanelContext" role="tabpanel" aria-labelledby="insightsTabContext" data-insights-panel="context" hidden>
+          <div class="v2-insights-grid">
+            <article class="card v2-panel span-7">
+              <div class="card-head"><div><h2>Prompt sizes</h2><p>Size only: the tracker reads lengths, never prompt text.</p></div></div>
+              <div class="v2-stat-notes" id="insightsPromptSizes"></div>
+            </article>
+            <article class="card v2-panel span-5">
+              <div class="card-head"><div><h2>Rhythm</h2><p>Time between prompts in one session and model/provider switches.</p></div></div>
+              <div class="v2-stat-notes" id="insightsRhythm"></div>
+            </article>
+          </div>
+          <article class="card v2-panel span-12">
+            <div class="card-head">
+              <div>
+                <h2>Gap between prompts</h2>
+                <p id="insightsGapSub">Consecutive user prompts inside one session.</p>
+              </div>
+              <span class="pill" id="insightsGapPill">–</span>
+            </div>
+            <div class="v2-gap-bars" id="insightsGapBars" role="img" aria-label="Prompt gaps by time bucket"></div>
+            <div class="v2-gap-legend" id="insightsGapLegend"></div>
+          </article>
+        </div>
+
+        <div class="v2-insights-panel" id="insightsPanelActivity" role="tabpanel" aria-labelledby="insightsTabActivity" data-insights-panel="activity" hidden>
+          <div class="v2-insights-grid">
+            <article class="card v2-panel span-6">
+              <div class="card-head"><div><h2>By agent</h2><p>Steps and tokens per agent in this window.</p></div></div>
+              <div class="table-wrap">
+                <table class="go-table" id="insightsAgentsTable">
+                  <thead><tr><th>Agent</th><th class="num">Steps</th><th class="num">Sessions</th><th class="num">Tokens</th><th class="num">Cost</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="empty hidden" id="insightsAgentsEmpty">No agent metadata in this window.</div>
+            </article>
+            <article class="card v2-panel span-6">
+              <div class="card-head"><div><h2>By project</h2><p>Sessions attributed by their workspace folder.</p></div></div>
+              <div class="table-wrap">
+                <table class="go-table" id="insightsProjectsTable">
+                  <thead><tr><th>Project</th><th class="num">Steps</th><th class="num">Sessions</th><th class="num">Tokens</th><th class="num">Cost</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="empty hidden" id="insightsProjectsEmpty">No project metadata in this window.</div>
+            </article>
+          </div>
+
+          <div class="v2-insights-grid">
+            <article class="card v2-panel span-7">
+              <div class="card-head">
+                <div>
+                  <h2>Top sessions</h2>
+                  <p id="insightsSessionsSub">Biggest sessions in this window. Titles follow the privacy toggle.</p>
+                </div>
+                <span class="pill" id="insightsSessionsPill">–</span>
+              </div>
+              <div class="table-wrap">
+                <table class="go-table" id="insightsSessionsTable">
+                  <thead><tr><th>Session</th><th>Project</th><th class="num">Steps</th><th class="num">Tokens</th><th class="num">Cache hit</th><th class="num">Cost</th><th>Last</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="empty hidden" id="insightsSessionsEmpty">No sessions in this window.</div>
+            </article>
+            <article class="card v2-panel span-5">
+              <div class="card-head">
+                <div>
+                  <h2>Git activity</h2>
+                  <p id="insightsGitSub">Mutations run through shell tools in this window. Command text is never returned.</p>
+                </div>
+                <span class="pill" id="insightsGitPill">–</span>
+              </div>
+              <div class="v2-git-stats" id="insightsGitStats"></div>
+              <div class="v2-git-ops" id="insightsGitOps"></div>
+              <div class="table-wrap">
+                <table class="go-table" id="insightsGitReposTable">
+                  <thead><tr><th>Repository</th><th>Branch</th><th class="num">Commands</th><th class="num">Mutations</th><th class="num" title="Explicitly targeted main/master, or acted on a protected current branch">Protected</th><th>Last</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="empty hidden" id="insightsGitEmpty">No git mutations recorded in shell tools during this window.</div>
+              <ul class="v2-git-recent" id="insightsGitRecent" aria-label="Recent git mutations"></ul>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -4979,6 +5689,8 @@
     </dialog>
 
     <script src="/palette.js"></script>
+    <script src="/sanitize.js"></script>
+    <script src="/insights.js"></script>
     <script src="/live-rules.js"></script>
     <script src="/v2.js"></script>
 
@@ -5041,10 +5753,12 @@
 
       function prettyModel(id) {
         if (!id) return "Unknown model";
-        return String(id)
+        const text = String(id)
           .replace(/-free$/i, " Free")
           .replace(/-/g, " ")
           .replace(/\b\w/g, (c) => c.toUpperCase());
+        const api = window.ocSanitize;
+        return api ? api.sanitizeLine(text, 100) : text;
       }
 
       function fmtDuration(ms) {

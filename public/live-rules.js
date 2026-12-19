@@ -78,67 +78,140 @@
     return seedCooldownsFromAlerts(alerts);
   }
 
-  function peakModel(modelID) {
-    let id = String(modelID || "")
-      .toLowerCase()
-      .trim().replace(/\s+/g, "-");
-    if (!id) return null;
-    if (id.includes("/")) id = id.split("/").pop();
-    if (!id) return null;
-    const exact = PEAK_MODELS.find((model) => model.id === id);
-    if (exact) return exact;
-    return PEAK_MODELS.find((model) => model.id === id.replace(/-\d{4}$/, "")) || null;
-  }
-
   function peakWindowForDay(dayStart, window) {
+    const start = dayStart + window.startHour * 3_600_000;
+    const wraps = window.endHour <= window.startHour;
+    // A wrapping window (end <= start, e.g. 22:00–02:00) ends on the next day.
+    const end = dayStart + (window.endHour + (wraps ? 24 : 0)) * 3_600_000;
     return {
-      start: dayStart + window.startHour * 3_600_000,
-      end: dayStart + window.endHour * 3_600_000,
+      start,
+      end,
       factor: PEAK_FACTOR,
-      key: new Date(dayStart + window.startHour * 3_600_000).toISOString(),
+      key: new Date(start).toISOString(),
+      startHour: window.startHour,
+      endHour: window.endHour,
+      wraps,
     };
   }
 
-  function peakWindowAt(now) {
-    const time = Number(now) || Date.now();
-    const date = new Date(time);
-    const day = date.getUTCDay();
-    if (day === 0 || day === 6) return null;
-    const dayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-    for (const window of PEAK_WINDOWS) {
-      const current = peakWindowForDay(dayStart, window);
-      if (time >= current.start && time < current.end) return current;
+  /* Window / model configuration: either the defaults above or a custom
+     object `{ windows: [{ startHour, endHour }], models: [{ id, label }],
+     weekdaysOnly }`. Unknown or invalid entries fall back to the defaults so
+     a partial settings object never hides the badge. */
+  function normalizePeakConfig(config) {
+    const source = config && typeof config === "object" ? config : null;
+    const windows = [];
+    const rawWindows = source && Array.isArray(source.windows) ? source.windows : null;
+    for (const entry of rawWindows || []) {
+      const startHour = Number(entry && entry.startHour);
+      const endHour = Number(entry && entry.endHour);
+      if (
+        Number.isInteger(startHour) &&
+        Number.isInteger(endHour) &&
+        startHour >= 0 &&
+        startHour <= 24 &&
+        endHour >= 0 &&
+        endHour <= 24 &&
+        startHour !== endHour
+      ) {
+        windows.push({ startHour, endHour });
+      }
     }
-    return null;
+    const models = [];
+    const rawModels = source && Array.isArray(source.models) ? source.models : null;
+    for (const entry of rawModels || []) {
+      const id = entry && typeof entry.id === "string" ? entry.id.trim().toLowerCase() : "";
+      if (!id) continue;
+      const label = entry && typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : id;
+      models.push({ id, label });
+    }
+    return {
+      windows: windows.length ? windows : PEAK_WINDOWS,
+      models: models.length ? models : PEAK_MODELS,
+      weekdaysOnly: source && typeof source.weekdaysOnly === "boolean" ? source.weekdaysOnly : true,
+      custom: Boolean((rawWindows && windows.length) || (rawModels && models.length)),
+    };
   }
 
-  function nextPeakWindow(now) {
+  function peakModel(modelID, models = PEAK_MODELS) {
+    let id = String(modelID || "")
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, "-");
+    if (!id) return null;
+    if (id.includes("/")) id = id.split("/").pop();
+    if (!id) return null;
+    const exact = models.find((model) => model.id === id);
+    if (exact) return exact;
+    return models.find((model) => model.id === id.replace(/-\d{4}$/, "")) || null;
+  }
+
+  function isOffDay(day, resolved) {
+    return resolved.weekdaysOnly && (day === 0 || day === 6);
+  }
+
+  function peakWindowAt(now, config) {
     const time = Number(now) || Date.now();
+    const resolved = normalizePeakConfig(config);
     const date = new Date(time);
-    const todayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-    for (let offset = 0; offset <= 8; offset += 1) {
-      const dayStart = todayStart + offset * 86_400_000;
-      const day = new Date(dayStart).getUTCDay();
-      if (day === 0 || day === 6) continue;
-      for (const window of PEAK_WINDOWS) {
-        const current = peakWindowForDay(dayStart, window);
-        if (current.start > time) return current;
+    const day = date.getUTCDay();
+    const dayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    // Wrapping windows (end <= start, e.g. 22:00–02:00) cover the early hours
+    // of the following day, so also check yesterday's scheduled windows.
+    const offsets = [];
+    if (!isOffDay(day, resolved)) offsets.push(0);
+    if (!isOffDay((day + 6) % 7, resolved)) offsets.push(-1);
+    for (const offset of offsets) {
+      const base = dayStart + offset * 86_400_000;
+      for (const window of resolved.windows) {
+        const current = peakWindowForDay(base, window);
+        // Today's window: live from start through end (a wrapping window's
+        // end already lands on the next day). Yesterday's wrapping window:
+        // live until its end this morning.
+        const live =
+          offset === 0
+            ? time >= current.start && time < current.end
+            : current.wraps && time < current.end;
+        if (live) return current;
       }
     }
     return null;
   }
 
-  function peakModelsInUse(live, now) {
+  function nextPeakWindow(now, config) {
+    const time = Number(now) || Date.now();
+    const resolved = normalizePeakConfig(config);
+    const date = new Date(time);
+    const todayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    let best = null;
+    for (let offset = -1; offset <= 9; offset += 1) {
+      const dayStart = todayStart + offset * 86_400_000;
+      const day = new Date(dayStart).getUTCDay();
+      if (isOffDay(day, resolved)) continue;
+      for (const window of resolved.windows) {
+        const current = peakWindowForDay(dayStart, window);
+        if (current.start > time && (!best || current.start < best.start)) best = current;
+      }
+    }
+    return best;
+  }
+
+  function peakModelsInUse(live, now, models = PEAK_MODELS) {
     const time = Number(now) || Date.now();
     const cutoff = time - PEAK_RECENT_MS;
-    const rows = live && Array.isArray(live.recentRequests) ? live.recentRequests : [];
+    const source = live && typeof live === "object" ? live : {};
+    const rows = Array.isArray(source.recentRequests)
+      ? source.recentRequests
+      : Array.isArray(source)
+        ? source
+        : [];
     const inUse = new Map();
     for (const row of rows) {
       if (!row) continue;
       const at = Number(row.t);
       const rowTime = Number.isFinite(at) ? at : Date.parse(row.at);
       if (!Number.isFinite(rowTime) || rowTime < cutoff || rowTime > time + 60_000) continue;
-      const model = peakModel(row.model || row.modelLabel);
+      const model = peakModel(row.model || row.modelLabel, models);
       if (!model) continue;
       const previous = inUse.get(model.id);
       const paid = row.kind === "go" && !model.id.endsWith("-free");
@@ -151,12 +224,13 @@
     return [...inUse.values()];
   }
 
-  function peakStatus(live, now) {
+  function peakStatus(live, now, config) {
     const time = Number(now) || Date.now();
-    const window = peakWindowAt(time);
-    const models = peakModelsInUse(live, time);
+    const resolved = normalizePeakConfig(config);
+    const window = peakWindowAt(time, resolved);
+    const models = peakModelsInUse(live, time, resolved.models);
     const paidModels = models.filter((model) => model.paid);
-    const nextWindow = window ? null : nextPeakWindow(time);
+    const nextWindow = window ? null : nextPeakWindow(time, resolved);
     const soon = Boolean(nextWindow && nextWindow.start - time <= PEAK_LEAD_MS);
     return {
       peakNow: Boolean(window),
@@ -168,6 +242,7 @@
       active: Boolean(window && models.length),
       recentMs: PEAK_RECENT_MS,
       factor: PEAK_FACTOR,
+      customConfig: resolved.custom,
     };
   }
 
@@ -176,6 +251,53 @@
     if (!Number.isFinite(last) || last <= 0) return false;
     const interval = Math.max(15_000, Math.max(2000, Number(refreshMs) || 5000) * 3);
     return Number(now) - last > interval;
+  }
+
+  /* ---------------- Peak badge helpers ---------------- */
+
+  // Compact remaining-time suffix: `<1m`, `45m`, `2h`, `2h15`, or `1d 4h`.
+  function formatCountdown(until, now) {
+    const remaining = Number(until) - (Number(now) || Date.now());
+    if (!Number.isFinite(remaining) || remaining <= 0) return undefined;
+    const minutes = Math.floor(remaining / 60_000);
+    if (minutes < 1) return "<1m";
+    if (minutes < 60) return `${minutes}m`;
+    if (minutes < 1440) {
+      const hours = Math.floor(minutes / 60);
+      const rest = minutes % 60;
+      return rest === 0 ? `${hours}h` : `${hours}h${String(rest).padStart(2, "0")}`;
+    }
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    return hours === 0 ? `${days}d` : `${days}d ${hours}h`;
+  }
+
+  // Epoch milliseconds of the next peak <-> off-peak transition, when known.
+  function nextBadgeChange(now, config) {
+    const time = Number(now) || Date.now();
+    const resolved = normalizePeakConfig(config);
+    const minuteStart = Math.floor(time / 60_000) * 60_000;
+    const isPeak = (t) => Boolean(peakWindowAt(t, resolved));
+    const current = isPeak(minuteStart);
+    let best = null;
+    for (let offset = 0; offset <= 8; offset += 1) {
+      const dayStart = Date.UTC(
+        new Date(minuteStart).getUTCFullYear(),
+        new Date(minuteStart).getUTCMonth(),
+        new Date(minuteStart).getUTCDate() + offset,
+      );
+      const candidates = [dayStart];
+      for (const window of resolved.windows) {
+        candidates.push(dayStart + window.startHour * 3_600_000);
+        candidates.push(dayStart + window.endHour * 3_600_000);
+      }
+      for (const candidate of candidates) {
+        if (candidate <= minuteStart) continue;
+        if (isPeak(candidate) === current) continue;
+        if (best == null || candidate < best) best = candidate;
+      }
+    }
+    return best;
   }
 
   function peakNotice(status, now) {
@@ -349,7 +471,7 @@
     }
 
     if (rules.peak && rules.peak.enabled) {
-      const peak = peakStatus(live, time);
+      const peak = peakStatus(live, time, rules.peak.config);
       const notice = peakNotice(peak, time);
       if (notice) {
         const key = peak.window ? peak.window.key : `soon:${peak.nextWindow.key}`;
@@ -383,7 +505,10 @@
     SEVERITY_RANK,
     RULE_DEFAULTS,
     evaluateLiveRules,
+    formatCountdown,
+    nextBadgeChange,
     nextPeakWindow,
+    normalizePeakConfig,
     peakModel,
     peakNotice,
     peakStatus,

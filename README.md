@@ -21,6 +21,10 @@ It answers these questions:
   GitHub Copilot, …), in requests, tokens, and OpenCode-reported cost?
 - **History:** what did this machine use per UTC day, per model, and per
   session — across every detected plan and provider?
+- **Insights:** what does each turn actually cost and wait for? First-token
+  latency and token speed by model, prompt-cache reuse and expiry, prompt size
+  and rhythm, activity by agent and project, and git mutations run in the
+  session's repositories.
 
 The tracker reports **exact local observations**, the **server-confirmed reset**
 from OpenCode's own 429 responses, the **exact Go meters and period activity**
@@ -71,8 +75,10 @@ Set `PORT` to use a different port.
 The dashboard is a small app shell rather than one long page:
 
 - **Sidebar views:** Overview, Live, Free tier, Go plan, Providers, History,
-  Console. Deep links use `#/overview`, `#/live`, `#/free`, `#/go`,
-  `#/providers`, `#/history`, `#/console`.
+  Insights, Console. Deep links use `#/overview`, `#/live`, `#/free`, `#/go`,
+  `#/providers`, `#/history`, `#/insights`, `#/console`.
+- **Insights:** five tabs (Turns, Latency, Cache, Context, Activity) derived
+  from step metadata. See *Insights* below.
 - **Live control room:** SSE-driven pulse chart, request ticker, 7×24 heatmap,
   top sessions, and configurable alerts. See below.
 - **Overview:** hero totals, per-plan KPI cards, stacked activity chart,
@@ -161,6 +167,19 @@ The schedule is stored locally from the [Go model catalog](https://opencode.ai/z
 Alert rules → Peak window** to turn off the banners and notifications.
 The advance notice and paid warning each fire once per window.
 
+**PEAK badge and custom schedule.** The topbar and the compact widget show a
+`[PEAK]` / `[OFF-PEAK]` pill for the active model (the most recent model in
+the local database), with the time until the next change in its tooltip.
+Enable **Show countdown** in **Live → Peak schedule** to append the remaining
+time to the badge (for example `[PEAK] 2h15`). **Always show** keeps the badge
+visible even when the active model has no rule. The same panel edits the
+schedule: windows as `HH:MM-HH:MM` UTC lines (an end at or before the start
+wraps midnight), the tracked model ids, and weekdays-only. The schedule and
+badge preferences are stored in `localStorage` (`oc-live-rules`,
+`oc-peak-prefs`); the widget reads the same keys. **Reset to DeepSeek
+defaults** restores the built-in schedule. When the peak rule is off, the
+badge hides and no peak alert fires.
+
 `/api/usage` includes a `live` block:
 
 | Field | Meaning |
@@ -177,6 +196,98 @@ The advance notice and paid warning each fire once per window.
 
 Free quota fields in alerts remain **inferences**, never an official remaining
 quota.
+
+## Insights (v3.1)
+
+`#/insights` turns OpenCode's step metadata into answers about cost and
+speed. Nothing here reads prompt text, tool output, or file contents: prompts
+contribute their **character length**, shell calls contribute the **git
+subcommand**, and everything else is already in the step row. The block lives
+under `study` in `/api/usage` and is computed from the last **30 days**
+(`insights.days`) and at most 25,000 steps.
+
+- **Turns tab — recent turns.** One row per prompt and its reply: time, model
+  and variant, agent, steps, prompt size, tokens, cache hit, first-token wait
+  (TTFT), decode speed (Tok/s), request speed (Req/s), gap since the previous
+  prompt, and cost. A turn is an open user prompt followed by the steps before
+  the next one; the newest 20 are returned.
+- **Latency tab.** TTFT, decode speed (output + reasoning tokens over first
+  token → last streamed chunk) and request speed (over dispatch → last chunk),
+  as p50 / p90 / p99 / mean / max, overall and grouped by provider + model +
+  variant. Groups under 3 timed steps are flagged `small sample` rather than
+  hidden. Requires OpenCode's `time.firstToken` / `time.streamed` fields; older
+  rows are skipped quietly.
+- **Cache tab.** Prompt-cache reuse (cache reads over all prompt tokens), the
+  count and tokens of cache drops, their share of cache tokens, the average
+  idle gap before a drop, and the models with the largest losses. A **drop** is
+  two consecutive settled steps of the same session and the same
+  provider/model/variant where the cache read fell; OpenAI's small 1024–2048
+  read differences are treated as noise, mirroring OpenCode's own turn-usage
+  heuristic.
+- **Context tab.** Prompt size statistics (count, median, p90, largest,
+  average — characters only) and rhythm: prompt count, average gap, gaps over
+  an hour, and how often the model, provider, or variant changed between
+  steps. The gap histogram uses `<1m`, `1–5m`, `5–15m`, `15–60m`, `1–4h`, `4h+`.
+- **Activity tab.** Steps, tokens, cost, and sessions by **agent** and by
+  **project** (the session's workspace folder name), the top sessions with
+  cache-hit share and subagent count, and **git activity**.
+
+### Git activity
+
+Shell tool parts (`session_part.type = 'tool'`, `name = 'shell'`) are scanned
+for the last **14 days** (`insights.gitDays`). The command stays on the server;
+only the parsed result is returned: total git commands, mutation counts by
+operation (`add`, `commit`, `push`, `checkout`, `merge`, `rebase`, `reset`,
+`stash`, …), recent mutations, and per-repository totals. Read-only git
+(`status`, `log`, `diff`, `fetch`, …) is counted as a shell command but not as a
+mutation. The server walks `session_part` backwards from the newest row and
+stops once batches age out of the window, so the scan stays fast.
+
+- **Protected-branch operations.** A mutation is flagged when it explicitly
+  names `main` or `master` (`git push origin main`, `git merge origin/main`)
+  **or** when it acts on the current branch while that branch is protected:
+  bare `git push` (no refspec), `git merge`, `git rebase`, `git reset`. The
+  current branch is read from `<repo>/.git/HEAD` on the local disk (read-only,
+  `.git` directories and worktree/submodule `.git` files, walking up to three
+  parent folders). Set `insights.gitBranch: false` to skip that read; without a
+  branch only explicit targets are flagged.
+- No git aliases, variables, or scripts are resolved; the flag is a heuristic
+  based on the command text and the current branch.
+
+`/api/usage` exposes `study`:
+
+| Field | Meaning |
+| --- | --- |
+| `study.windowDays`, `steps`, `sessions` | window and totals (`sessions` is `{ top, childSessions, total }`) |
+| `study.latency.{minSamples, overall, models[]}` | `overall` = `{ steps, ttft, tps, rtps }`; each quantile group = `{ n, p50, p90, p99, avg, max }` |
+| `study.cache` | `{ steps, promptTokens, inputTokens, outputTokens, readTokens, writeTokens, reusePct, drops: { events, tokens, sharePct, avgIdleMin, byModel[] } }` |
+| `study.turns` | `{ prompts, gaps, avgGapMin, longGaps, buckets[], steps, transitions, switches, providerSwitches, modelSwitches, switchRatePct }` |
+| `study.prompts` | `{ count, totalChars, avgChars, p50Chars, p90Chars, maxChars, textReturned: false }` |
+| `study.agents[]`, `study.projects[]` | `{ key, steps, tokens, costUsd, sessions }` |
+| `study.turnsRecent[]` | per-turn rows (`model`, `provider`, `variant`, `agent`, `steps`, tokens, `cacheHitPct`, `ttftMs`, `streamMs`, `tps`, `rtps`, `gapMs`, `promptChars`, `costUsd`) |
+| `study.git` | `{ days, shellCommands, commands, mutations, protectedMutations, byOp[], repos[], recent[], scannedToolParts }` |
+
+Session names in Insights follow a separate **Hide session names** toggle
+(`oc-insights-hide-names`, hidden by default); the command palette can flip it.
+Database labels (session titles, model ids, branch and repository names) are
+sanitized for display: terminal escape sequences, control characters and bidi
+overrides are stripped before rendering.
+
+Configure the bounds in `tracker.config.json`:
+
+```json
+{
+  "insights": {
+    "days": 30,
+    "stepLimit": 25000,
+    "promptLimit": 500,
+    "gitDays": 14,
+    "gitRows": 4000,
+    "gitHeadChars": 8000,
+    "gitBranch": true
+  }
+}
+```
 
 ## How the free quota actually works (verified 2026-11-13 → 2026-11-18)
 
@@ -754,14 +865,21 @@ Billing endpoints the tracker deliberately does **not** use (`billing/status`,
   lines, to catch refusals that were not written to the database)
 - Console API: only when you opt in via `console.cookie`/`console.orgId`
   (request logs + the daily CSV export)
+- Git branches: `<session folder>/.git/HEAD` is read (read-only) to label the
+  current branch in Insights → Activity. Set `insights.gitBranch: false` to
+  disable it. No git command is spawned and no repository file is modified.
 - Server binds to `127.0.0.1` by default.
 - No telemetry; the only outbound calls are the Console syncs you enable.
 - The WAL database can be read while OpenCode is running.
 - The Live stream is local HTTP (`/api/events`). It carries no prompt text,
   message content, tool payloads, files, cookies, or tokens.
 - Live session names are hidden by default. Alert rules, alerts, read state,
-  and the privacy toggle live only in browser `localStorage`.
+  schedule configuration, and the privacy toggles live only in browser
+  `localStorage`.
 - Browser notifications are opt-in and only fire while the page is open.
+- Insights never returns prompt text, tool commands, or file contents: prompts
+  are measured by character length, shell commands are reduced to their parsed
+  git subcommand, and the git flag is derived server-side.
 
 Nothing from `auth.json` or `credential` is read by the dashboard. Session
 titles, token counts, and model ids are displayed locally; the CSV export
@@ -783,6 +901,15 @@ Edit `tracker.config.json` (optional) or set environment variables:
   "freeQuota": {
     "inferredDailyRequests": 512,
     "inferredNewNetworkRequests": 1024
+  },
+  "insights": {
+    "days": 30,
+    "stepLimit": 25000,
+    "promptLimit": 500,
+    "gitDays": 14,
+    "gitRows": 4000,
+    "gitHeadChars": 8000,
+    "gitBranch": true
   },
   "console": {
     "baseUrl": "https://opencode.ai",
@@ -907,15 +1034,23 @@ npm run check   # syntax checks only
 ```
 
 The suite creates a temporary synthetic SQLite database (`test-support/fixture.mjs`)
-with free, Go, and external-provider rows plus a free 429, starts the server on
-an ephemeral port, and verifies the API, all three CSVs, the v3
-dashboard/Live shell, the widget, and that no credential fields leak. It never
-reads your real database, config, or `.console-sync.json`. The pure alert
-engine (`public/live-rules.js`) is tested directly for cooldowns, severity
-escalation, cooldown migration, unconfigured sync errors, sub-2× spikes, cost
-spikes, the visible volume floor, disabled rules, and the stream watchdog
-decision. `public/v2.js`, `public/live-rules.js`, and the inline page scripts
-are syntax-checked independently.
+with free, Go, external-provider, and subagent rows, prompt-cache drops, timing
+fields, and shell tool parts (including a push to `main`), starts the server on
+an ephemeral port, and verifies the API (including the `study` block and that
+prompt/command text never leaks), all three CSVs, the v3 dashboard/Live shell,
+the Insights view, the widget, and that no credential fields leak. It never
+reads your real database, config, or `.console-sync.json`. The pure modules are
+tested directly: `public/live-rules.js` (alert cooldowns, severity escalation,
+cooldown migration, unconfigured sync errors, sub-2× spikes, cost spikes, the
+visible volume floor, disabled rules, the stream watchdog, custom peak windows
+including wrapping and weekends, custom peak models, countdown and next-change
+math), `public/insights.js` (latency quantiles and grouping, cache drops and
+noise rule, reuse, turn gaps and switches, attribution, prompt-size stats,
+recent turns, git command parsing including compound commands, protected-branch
+targeting and current-branch protection, `.git/HEAD` parsing, and no command
+text in the result), and `public/sanitize.js` (escape/control/bidi stripping,
+surrogate-safe truncation). All scripts and the inline page scripts are
+syntax-checked independently.
 
 CI (`.github/workflows/ci.yml`) runs the same tests on every push to `main` and
 every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -926,11 +1061,13 @@ every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
 opencode-usage-tracker/
 ├── server.mjs              # read-only SQLite reader + HTTP server + Console sync
 ├── public/index.html       # dashboard shell + views
-├── public/v2.js            # sidebar, palette, theme, overview + Live SSE/alerts
-├── public/live-rules.js    # pure alert evaluation shared with the tests
+├── public/v2.js            # sidebar, palette, theme, overview, Live, Insights, peak schedule
+├── public/live-rules.js    # pure alert rules + peak schedule/countdown helpers
+├── public/insights.js      # pure latency/cache/turn/git derivations shared with tests
+├── public/sanitize.js      # display-only sanitizer for DB labels
 ├── public/palette.js       # stable per-provider colors
 ├── public/compact.html     # widget
-├── test/                   # smoke, alert-rule, and syntax tests
+├── test/                   # smoke, alert-rule, insights, sanitize, and syntax tests
 ├── test-support/           # synthetic SQLite fixture
 ├── .github/workflows/ci.yml
 ├── CONTRIBUTING.md

@@ -12,7 +12,10 @@ vm.runInContext(fs.readFileSync(path.join(root, "public/live-rules.js"), "utf8")
 
 const {
   evaluateLiveRules,
+  formatCountdown,
+  nextBadgeChange,
   nextPeakWindow,
+  normalizePeakConfig,
   peakModel,
   peakNotice,
   peakStatus,
@@ -437,4 +440,66 @@ test("missing live data returns no alerts and keeps cooldown memory", () => {
   assert.equal(result.changed, false);
   assert.equal(result.cooldowns.free.at, cooldowns.free.at);
   assert.equal(result.cooldowns.free.rank, 1);
+});
+
+test("custom peak windows replace the defaults and validate entries", () => {
+  const config = {
+    windows: [{ startHour: 22, endHour: 2 }, { startHour: 30, endHour: 31 }, "x"],
+    weekdaysOnly: false,
+  };
+  const resolved = normalizePeakConfig(config);
+  assert.equal(resolved.custom, true);
+  assert.equal(resolved.windows.length, 1);
+  assert.equal(resolved.weekdaysOnly, false);
+  // Wrapping window 22:00–02:00 (weekends included): Saturday 23:00 is peak,
+  // Sunday 01:00 is still Saturday's window, and Sunday 03:00 is off.
+  assert.ok(peakWindowAt(Date.UTC(2026, 11, 19, 23, 0), config));
+  assert.ok(peakWindowAt(Date.UTC(2026, 11, 20, 1, 0), config));
+  assert.equal(peakWindowAt(Date.UTC(2026, 11, 20, 3, 0), config), null);
+  const wednesdayEarly = peakWindowAt(Date.UTC(2026, 11, 16, 1, 0), config);
+  assert.equal(wednesdayEarly.key, "2026-12-15T22:00:00.000Z");
+  assert.equal(wednesdayEarly.end, Date.UTC(2026, 11, 16, 2, 0));
+  // Weekdays-only wrapping window: Friday's window runs into Saturday 01:00,
+  // but Sunday's window does not exist, so Monday 01:00 is off-peak.
+  const weekdayWrap = { windows: [{ startHour: 22, endHour: 2 }], weekdaysOnly: true };
+  assert.equal(peakWindowAt(Date.UTC(2026, 11, 21, 1, 0), weekdayWrap), null);
+  assert.ok(peakWindowAt(Date.UTC(2026, 11, 19, 1, 0), weekdayWrap));
+  assert.ok(peakWindowAt(Date.UTC(2026, 11, 15, 1, 0), weekdayWrap));
+  // Next peak from Tuesday 03:00 (weekends included) is Tuesday 22:00.
+  assert.equal(nextPeakWindow(Date.UTC(2026, 11, 15, 3, 0), config).start, Date.UTC(2026, 11, 15, 22, 0));
+  // Invalid config falls back to the defaults.
+  const fallback = normalizePeakConfig({ windows: [], models: "nope" });
+  assert.equal(fallback.custom, false);
+  assert.equal(fallback.windows.length, 2);
+});
+
+test("custom peak models match and carry their own labels", () => {
+  const config = { models: [{ id: "qwen3.8-flash-next", label: "Qwen 3.8 Flash Next" }] };
+  assert.equal(peakModel("opencode-go/Qwen3.8-Flash-Next-1017", normalizePeakConfig(config).models).label, "Qwen 3.8 Flash Next");
+  assert.equal(peakModel("deepseek-v4-pro", normalizePeakConfig(config).models), null);
+  // With no config the built-in DeepSeek defaults still apply.
+  assert.equal(normalizePeakConfig(null).models.some((model) => model.id === "deepseek-v4-pro"), true);
+  assert.equal(peakModel("deepseek-v4-pro").id, "deepseek-v4-pro");
+  const now = Date.UTC(2026, 11, 14, 2);
+  const status = peakStatus({ recentRequests: [{ t: now - MINUTE, model: "qwen3.8-flash-next", kind: "go" }] }, now, config);
+  assert.equal(status.models[0].label, "Qwen 3.8 Flash Next");
+  assert.equal(status.paidModels.length, 1);
+  assert.equal(status.customConfig, true);
+});
+
+test("countdown and next badge change follow the configured windows", () => {
+  const mondayTwo = Date.UTC(2026, 11, 14, 2, 0);
+  assert.equal(formatCountdown(mondayTwo + 45_000, mondayTwo), "<1m");
+  assert.equal(formatCountdown(mondayTwo + 45 * MINUTE, mondayTwo), "45m");
+  assert.equal(formatCountdown(mondayTwo + 2 * 60 * MINUTE, mondayTwo), "2h");
+  assert.equal(formatCountdown(mondayTwo + 135 * MINUTE, mondayTwo), "2h15");
+  assert.equal(formatCountdown(mondayTwo + 28 * 60 * MINUTE, mondayTwo), "1d 4h");
+  assert.equal(formatCountdown(mondayTwo, mondayTwo), undefined);
+  assert.equal(nextBadgeChange(mondayTwo, null), Date.UTC(2026, 11, 14, 4, 0));
+  assert.equal(nextBadgeChange(Date.UTC(2026, 11, 14, 4, 30), null), Date.UTC(2026, 11, 14, 6, 0));
+  assert.equal(nextBadgeChange(Date.UTC(2026, 11, 18, 10, 30), null), Date.UTC(2026, 11, 21, 1, 0));
+  assert.equal(
+    nextBadgeChange(Date.UTC(2026, 11, 14, 12, 0), { windows: [{ startHour: 13, endHour: 14 }] }),
+    Date.UTC(2026, 11, 14, 13, 0),
+  );
 });

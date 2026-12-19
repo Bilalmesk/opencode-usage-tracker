@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const VIEWS = ["overview", "live", "free", "go", "providers", "history", "console"];
+  const VIEWS = ["overview", "live", "free", "go", "providers", "history", "insights", "console"];
   const VIEW_LABELS = {
     overview: "Overview",
     live: "Live control room",
@@ -11,8 +11,10 @@
     go: "Go plan",
     providers: "Providers",
     history: "History",
+    insights: "Insights",
     console: "Console",
   };
+  const INSIGHT_TABS = ["turns", "latency", "cache", "context", "activity"];
   const KIND_COLORS = {
     free: "#8b5cf6",
     go: "#f59e0b",
@@ -37,6 +39,11 @@
       readAt: 0,
       notify: false,
       alertSignature: "",
+    },
+    insights: {
+      tab: "turns",
+      hideNames: true,
+      peak: { showCountdown: false, alwaysShow: false },
     },
   };
 
@@ -93,6 +100,23 @@
       (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char],
     );
 
+  /** Display-only sanitizer for labels that come from the local database. */
+  const clean = (value, limit = 160) => {
+    const api = window.ocSanitize;
+    const text = api ? api.sanitizeLine(value, limit) : String(value == null ? "" : value);
+    return text || "";
+  };
+
+  /** Human model name; the dashboard script owns the richer version. */
+  const prettyModel = (id) => {
+    if (!id) return "Unknown model";
+    if (typeof window.prettyModel === "function") return window.prettyModel(id);
+    return String(id)
+      .replace(/-free$/i, " Free")
+      .replace(/-/g, " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  };
+
   function node(tag, className, text) {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -139,7 +163,7 @@
   /* ---------------- Views ---------------- */
 
   function availableViews() {
-    const views = new Set(["overview", "live", "free", "history", "console"]);
+    const views = new Set(["overview", "live", "free", "history", "insights", "console"]);
     if (state.data && state.data.go && state.data.go.detected) views.add("go");
     if (state.data && state.data.all && state.data.all.detected) {
       const all = state.data.all;
@@ -177,6 +201,7 @@
     }
     if (view === "overview" && state.data) renderOverview(state.data);
     if (view === "live" && state.data) renderLive(state.data);
+    if (view === "insights" && state.data) renderInsights(state.data);
   }
 
   function initView() {
@@ -279,6 +304,24 @@
             renderLiveSessions(state.data);
           }
         },
+      },
+      {
+        label: state.insights.hideNames
+          ? "Show session names in Insights"
+          : "Hide session names in Insights",
+        hint: "privacy",
+        run: () => {
+          state.insights.hideNames = !state.insights.hideNames;
+          writeLocal("oc-insights-hide-names", state.insights.hideNames ? "1" : "0");
+          const toggle = $("insightsHideNames");
+          if (toggle) toggle.checked = state.insights.hideNames;
+          if (state.data) renderInsights(state.data);
+        },
+      },
+      {
+        label: "Reset peak schedule to defaults",
+        hint: "peak",
+        run: () => resetPeakConfig(),
       },
       { label: "Download free CSV", hint: "csv", run: () => (location.href = "/api/export.csv") },
       { label: "Download Go CSV", hint: "csv", run: () => (location.href = "/api/export-go.csv") },
@@ -511,6 +554,13 @@
       if (!document.hidden && !liveStream.source) connectLiveStream();
     });
     setInterval(checkLiveStream, 2000);
+    // Countdowns and the PEAK badge tick even when no new snapshot arrives.
+    setInterval(() => {
+      if (state.data) {
+        renderPeakPill(state.data);
+        renderLivePeak(state.data);
+      }
+    }, 15_000);
     // Give the initial /api/usage fetch a moment to paint; the stream then
     // takes over and polling stops while it is healthy.
     setTimeout(connectLiveStream, 800);
@@ -1135,12 +1185,12 @@
     sessions.slice(0, 7).forEach((session, index) => {
       const row = node("tr");
       const name = node("td");
-      const title = hide ? `Session ${index + 1}` : session.title || "Untitled session";
+      const title = hide ? `Session ${index + 1}` : clean(session.title || "Untitled session");
       name.append(node("span", "title", title));
       if (session.modelLabel || session.model) {
-        name.append(node("span", "model", session.modelLabel || session.model));
+        name.append(node("span", "model", clean(session.modelLabel || session.model, 80)));
       }
-      if (!hide && session.title) name.title = session.title;
+      if (!hide && session.title) name.title = clean(session.title);
       row.append(
         name,
         node("td", "num", fmtInt(session.requests)),
@@ -1204,18 +1254,29 @@
       const plan = node("div", "plan");
       const dot = node("span", "dot");
       dot.style.background = providerColor({ kind: row.kind, provider: row.provider });
-      plan.append(dot, node("span", null, row.kind === "external" ? row.providerName : row.plan || row.providerName));
+      plan.append(
+        dot,
+        node(
+          "span",
+          null,
+          clean(row.kind === "external" ? row.providerName : row.plan || row.providerName, 60),
+        ),
+      );
       planCell.append(plan);
-      const model = node("td", "model col-model", row.modelLabel || row.model || "Unknown model");
+      const model = node(
+        "td",
+        "model col-model",
+        clean(row.modelLabel || row.model || "Unknown model", 100),
+      );
       const tokens = node("td", "num", fmtCompact(row.tokens));
       const cost = node("td", "num", fmtUsd(row.costUsd));
       const sessionText = row.sessionId
         ? hide
           ? "Hidden"
-          : row.sessionTitle || "Untitled session"
+          : clean(row.sessionTitle || "Untitled session")
         : "Unattributed";
       const session = node("td", "sess col-session", sessionText);
-      if (!hide && row.sessionTitle) session.title = row.sessionTitle;
+      if (!hide && row.sessionTitle) session.title = clean(row.sessionTitle);
       tr.append(time, planCell, model, tokens, cost, session);
       tbody.append(tr);
     }
@@ -1272,6 +1333,8 @@
     if (peakMeta) peakMeta.hidden = true;
     const peakBanner = $("livePeakBanner");
     if (peakBanner) peakBanner.hidden = true;
+    const peakPill = $("peakPill");
+    if (peakPill) peakPill.hidden = true;
   }
 
   function clockLabel(ms, timeZone) {
@@ -1294,29 +1357,32 @@
       return;
     }
     const now = Date.now();
-    const status = api.peakStatus(data && data.live, now);
+    const config = peakConfigOf();
+    const resolved = api.normalizePeakConfig ? api.normalizePeakConfig(config) : null;
+    const status = api.peakStatus(data && data.live, now, resolved);
     const catalog = (data && data.models) || [];
-    const usesPeakModel = catalog.some(
-      (model) => api.peakModel && api.peakModel(model.id),
-    );
+    const modelList = resolved ? resolved.models : null;
+    const active = catalog[0] && catalog[0].id ? api.peakModel(catalog[0].id, modelList) : null;
+    const usesPeakModel = Boolean(active);
     const relevant = status.models.length > 0 || usesPeakModel;
     if (meta) meta.hidden = !relevant;
     if (chip && relevant) {
       chip.dataset.state = status.peakNow ? "peak" : "off";
+      const scheduleNote = resolved && resolved.custom ? "custom peak schedule" : "DeepSeek Go peak window";
       if (status.peakNow && status.window) {
         chip.textContent = `Peak until ${clockLabel(status.window.end, "UTC")} UTC`;
-        chip.title = `The DeepSeek peak window ends at ${clockLabel(
+        chip.title = `The ${scheduleNote} ends at ${clockLabel(
           status.window.end,
           "UTC",
-        )} UTC (${clockLabel(status.window.end)} local). Only Go paid requests are billed 2×; free variants stay $0.`;
+        )} UTC (${clockLabel(status.window.end)} local).`;
       } else {
         chip.textContent = "off-peak";
         chip.title = status.nextWindow
-          ? `The next DeepSeek peak window starts at ${clockLabel(
+          ? `The next ${scheduleNote} starts at ${clockLabel(
               status.nextWindow.start,
               "UTC",
             )} UTC (${clockLabel(status.nextWindow.start)} local).`
-          : "The DeepSeek peak window is inactive.";
+          : `No ${scheduleNote} is scheduled.`;
       }
     }
     if (!banner) return;
@@ -1380,6 +1446,7 @@
     if (navCount) navCount.textContent = fmtCompact(one.requests);
 
     renderLivePeak(data);
+    renderPeakPill(data);
     // The Live widgets are rebuilt from the snapshot; skip that DOM work while
     // another view is on screen. setView("live") renders them on entry.
     if (section.classList.contains("v2-view-off")) {
@@ -1459,6 +1526,250 @@
     peak: { toggle: "rulePeak" },
   };
 
+  /* ---------------- Peak schedule ---------------- */
+
+  const PEAK_CONFIG_KEY = "oc-peak-prefs";
+  const DEFAULT_PEAK_WINDOWS = "01:00-04:00\n06:00-10:00";
+  const DEFAULT_PEAK_MODELS = [
+    "deepseek-v4-flash-vision-exp",
+    "deepseek-v4-flash",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-fast",
+    "deepseek-v4.1-flash-ultra-fast",
+    "deepseek-v4.1-flash-free",
+    "deepseek-v4-pro",
+  ].join("\n");
+
+  function parseTimeToHour(text) {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(String(text || "").trim());
+    if (!match) return null;
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours > 23 || minutes > 59) return null;
+    if (minutes !== 0) return null;
+    return hours;
+  }
+
+  /** Parses the schedule editor into a normalized peak config, or an error. */
+  function parsePeakWindows(text) {
+    const windows = [];
+    for (const raw of String(text || "").split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      const parts = line.split(/\s*(?:-|–|—|to)\s*/i);
+      if (parts.length !== 2) return { error: `Window "${line}" is not HH:MM-HH:MM.` };
+      const startHour = parseTimeToHour(parts[0]);
+      const endHour = parseTimeToHour(parts[1]);
+      if (startHour == null || endHour == null) {
+        return { error: `Window "${line}" needs whole hours, HH:00-HH:00 UTC.` };
+      }
+      if (startHour === endHour) return { error: `Window "${line}" starts and ends at the same hour.` };
+      windows.push({ startHour, endHour });
+    }
+    return { windows };
+  }
+
+  function parsePeakModels(text) {
+    const models = [];
+    for (const raw of String(text || "").split(/\r?\n/)) {
+      const id = raw.trim().toLowerCase().replace(/\s+/g, "-");
+      if (id) models.push({ id, label: clean(id, 80) });
+    }
+    return models;
+  }
+
+  function loadPeakPrefs() {
+    try {
+      const stored = JSON.parse(readLocal(PEAK_CONFIG_KEY, "null"));
+      if (stored && typeof stored === "object") {
+        state.insights.peak = {
+          showCountdown: stored.showCountdown === true,
+          alwaysShow: stored.alwaysShow === true,
+        };
+      }
+    } catch {
+      /* corrupt storage keeps defaults */
+    }
+  }
+
+  function savePeakPrefs() {
+    writeLocal(PEAK_CONFIG_KEY, JSON.stringify(state.insights.peak));
+  }
+
+  function peakConfigOf() {
+    return state.live.rules?.peak?.config || null;
+  }
+
+  function peakApi() {
+    return window.ocLiveRules || null;
+  }
+
+  function renderPeakConfigForm() {
+    const api = peakApi();
+    const config = state.live.rules?.peak?.config || null;
+    const resolved = api && api.normalizePeakConfig ? api.normalizePeakConfig(config) : null;
+    const windowEl = $("peakWindowsInput");
+    const modelEl = $("peakModelsInput");
+    if (windowEl && resolved && document.activeElement !== windowEl) {
+      windowEl.value = resolved.windows
+        .map((window) => `${String(window.startHour).padStart(2, "0")}:00-${String(window.endHour).padStart(2, "0")}:00`)
+        .join("\n");
+    }
+    if (modelEl && resolved && document.activeElement !== modelEl) {
+      modelEl.value = resolved.models.map((model) => model.id).join("\n");
+    }
+    const weekdays = $("peakWeekdaysOnly");
+    if (weekdays && resolved) weekdays.checked = resolved.weekdaysOnly;
+    const countdown = $("peakShowCountdown");
+    if (countdown) countdown.checked = state.insights.peak.showCountdown;
+    const always = $("peakAlwaysShow");
+    if (always) always.checked = state.insights.peak.alwaysShow;
+    const pill = $("peakConfigState");
+    if (pill) pill.textContent = resolved && resolved.custom ? "Custom schedule" : "Defaults";
+  }
+
+  function setPeakConfigNote(text) {
+    const note = $("peakConfigNote");
+    if (note) note.textContent = text || "";
+  }
+
+  function applyPeakConfigFromForm() {
+    const rules = state.live.rules;
+    if (!rules || !rules.peak) return;
+    const parsed = parsePeakWindows($("peakWindowsInput") ? $("peakWindowsInput").value : "");
+    if (parsed.error) {
+      setPeakConfigNote(parsed.error);
+      renderPeakConfigForm();
+      return;
+    }
+    const models = parsePeakModels($("peakModelsInput") ? $("peakModelsInput").value : "");
+    if (!parsed.windows.length || !models.length) {
+      setPeakConfigNote("Add at least one window and one model, or reset to defaults.");
+      renderPeakConfigForm();
+      return;
+    }
+    rules.peak.config = {
+      windows: parsed.windows,
+      models,
+      weekdaysOnly: $("peakWeekdaysOnly") ? $("peakWeekdaysOnly").checked : true,
+    };
+    saveLiveRules();
+    const countdown = $("peakShowCountdown");
+    const always = $("peakAlwaysShow");
+    state.insights.peak = {
+      showCountdown: countdown ? countdown.checked : false,
+      alwaysShow: always ? always.checked : false,
+    };
+    savePeakPrefs();
+    setPeakConfigNote("Schedule saved for this browser.");
+    renderPeakConfigForm();
+    if (state.data) {
+      renderLivePeak(state.data);
+      renderLiveRules();
+      renderPeakPill(state.data);
+      evaluateLiveAlerts(state.data);
+    }
+  }
+
+  function resetPeakConfig() {
+    const rules = state.live.rules;
+    if (!rules) return;
+    if (rules.peak) {
+      delete rules.peak.config;
+      saveLiveRules();
+    }
+    state.insights.peak = { showCountdown: false, alwaysShow: false };
+    savePeakPrefs();
+    setPeakConfigNote("Reset to the built-in DeepSeek schedule.");
+    renderPeakConfigForm();
+    if (state.data) {
+      renderLivePeak(state.data);
+      renderPeakPill(state.data);
+      evaluateLiveAlerts(state.data);
+    }
+  }
+
+  function initPeakConfig() {
+    loadPeakPrefs();
+    const apply = $("peakApplyBtn");
+    if (apply) apply.addEventListener("click", applyPeakConfigFromForm);
+    const reset = $("peakResetBtn");
+    if (reset) reset.addEventListener("click", resetPeakConfig);
+    for (const id of ["peakShowCountdown", "peakAlwaysShow"]) {
+      const input = $(id);
+      if (!input) continue;
+      input.addEventListener("change", () => {
+        state.insights.peak = {
+          showCountdown: Boolean($("peakShowCountdown") && $("peakShowCountdown").checked),
+          alwaysShow: Boolean($("peakAlwaysShow") && $("peakAlwaysShow").checked),
+        };
+        savePeakPrefs();
+        if (state.data) renderPeakPill(state.data);
+      });
+    }
+    renderPeakConfigForm();
+  }
+
+  /**
+   * Topbar badge: [PEAK] while the most recent model in use is inside one of
+   * its configured windows, [OFF-PEAK] otherwise. Hidden when the peak rule
+   * is off or no tracked model is in use (unless "always show" is on).
+   */
+  function activeModelRow(data) {
+    const catalog = (data && data.models) || [];
+    const first = catalog[0];
+    if (!first || !first.id) return null;
+    const last = (Array.isArray(data?.live?.recentRequests) && data.live.recentRequests.slice(-1)[0]) || null;
+    return {
+      t: Date.now(),
+      model: first.id,
+      kind: last && last.kind ? last.kind : first.kind || "free",
+      plan: first.plan || "",
+    };
+  }
+
+  /**
+   * Topbar badge for the model in use: [PEAK] while it is inside one of its
+   * configured windows, [OFF-PEAK] otherwise. Hidden when the peak rule is
+   * off or the model is untracked (unless "always show" is on).
+   */
+  function renderPeakPill(data) {
+    const pill = $("peakPill");
+    if (!pill) return;
+    const api = peakApi();
+    const enabled = state.live.rules?.peak?.enabled !== false;
+    if (!api || !data || data.error || !enabled) {
+      pill.hidden = true;
+      return;
+    }
+    const resolved = api.normalizePeakConfig(peakConfigOf());
+    const row = activeModelRow(data);
+    const now = Date.now();
+    const status = api.peakStatus({ recentRequests: row ? [row] : [] }, now, resolved);
+    const tracked = status.models.length > 0;
+    if (!tracked && !state.insights.peak.alwaysShow) {
+      pill.hidden = true;
+      return;
+    }
+    const peak = Boolean(status.peakNow);
+    let label = peak ? "[PEAK]" : "[OFF-PEAK]";
+    if (state.insights.peak.showCountdown) {
+      const next = api.nextBadgeChange(now, resolved);
+      const countdown = next ? api.formatCountdown(next, now) : undefined;
+      if (countdown) label += ` ${countdown}`;
+    }
+    pill.hidden = false;
+    pill.dataset.state = peak ? "peak" : "off";
+    pill.textContent = label;
+    const when = peak && status.window ? status.window.end : status.nextWindow ? status.nextWindow.start : null;
+    if (when) {
+      const clock = (value) => `${clockLabel(value)} local (${clockLabel(value, "UTC")} UTC)`;
+      pill.title = peak ? `Peak pricing until ${clock(when)}` : `Off-peak until ${clock(when)}`;
+    } else {
+      pill.title = peak ? "Peak pricing" : "Off-peak";
+    }
+  }
+
   function loadLiveRules() {
     let saved = {};
     try {
@@ -1483,6 +1794,15 @@
           Math.max(1, Number(raw.minRequests) || def.minRequests),
         );
       }
+    }
+    if (saved.peak && saved.peak.config && typeof saved.peak.config === "object") {
+      const config = {};
+      if (Array.isArray(saved.peak.config.windows)) config.windows = saved.peak.config.windows;
+      if (Array.isArray(saved.peak.config.models)) config.models = saved.peak.config.models;
+      if (typeof saved.peak.config.weekdaysOnly === "boolean") {
+        config.weekdaysOnly = saved.peak.config.weekdaysOnly;
+      }
+      if (Object.keys(config).length) rules.peak.config = config;
     }
     return rules;
   }
@@ -1698,6 +2018,7 @@
       renderLiveRules();
       if (state.data) {
         renderLivePeak(state.data);
+        renderPeakPill(state.data);
         evaluateLiveAlerts(state.data);
       }
     };
@@ -1824,6 +2145,17 @@
   }
 
   function initLiveAlerts() {
+    state.insights.hideNames = readLocal("oc-insights-hide-names", "1") !== "0";
+    const hideNames = $("insightsHideNames");
+    if (hideNames) {
+      hideNames.checked = state.insights.hideNames;
+      hideNames.addEventListener("change", () => {
+        state.insights.hideNames = hideNames.checked;
+        writeLocal("oc-insights-hide-names", hideNames.checked ? "1" : "0");
+        if (state.data) renderInsights(state.data);
+      });
+    }
+    initInsightsTabs();
     state.live.alerts = loadLiveAlerts();
     const storedCooldowns = loadLiveCooldowns();
     const resolve =
@@ -1837,6 +2169,7 @@
     state.live.readAt = Number(readLocal("oc-live-read", "0")) || 0;
     state.live.notify = readLocal("oc-live-notify", "0") === "1";
     initLiveRules();
+    initPeakConfig();
     const bell = $("liveBell");
     const panel = $("liveAlerts");
     const close = $("liveAlertsClose");
@@ -1877,6 +2210,568 @@
     renderLiveAlerts();
   }
 
+  /* ---------------- Insights ---------------- */
+
+  function fmtMs(ms) {
+    const value = Number(ms);
+    if (!Number.isFinite(value) || value < 0) return "–";
+    if (value < 1000) return `${Math.round(value)}ms`;
+    if (value < 10_000) return `${(value / 1000).toFixed(2)}s`;
+    if (value < 60_000) return `${(value / 1000).toFixed(1)}s`;
+    const minutes = Math.floor(value / 60_000);
+    const seconds = Math.round((value % 60_000) / 1000);
+    if (minutes < 60) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  }
+
+  function fmtRate(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return "–";
+    if (n >= 1000) return `${fmtCompact(n)}/s`;
+    return `${n >= 100 ? Math.round(n) : n.toFixed(1)}/s`;
+  }
+
+  function fmtChars(value) {
+    const n = Number(value) || 0;
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M chars`;
+    if (n >= 10_000) return `${Math.round(n / 1000)}k chars`;
+    if (n >= 1000) return `${(n / 1000).toFixed(1)}k chars`;
+    return `${Math.round(n)} chars`;
+  }
+
+  function insightTableRows(tableId, emptyId, rows, empty) {
+    const table = $(tableId);
+    const emptyEl = $(emptyId);
+    if (!table) return;
+    const tbody = table.querySelector("tbody");
+    if (!tbody) return;
+    tbody.textContent = "";
+    if (!rows.length) {
+      if (emptyEl) emptyEl.classList.toggle("hidden", !empty);
+      table.classList.toggle("hidden", !rows.length && Boolean(empty));
+      return;
+    }
+    if (emptyEl) emptyEl.classList.add("hidden");
+    table.classList.remove("hidden");
+    for (const cells of rows) tbody.append(cells);
+  }
+
+  function cell(text, className) {
+    return node("td", className, text);
+  }
+
+  function noteRow(label, value) {
+    const row = node("div", "row");
+    row.append(node("span", null, label), node("strong", null, value));
+    return row;
+  }
+
+  function fillNotes(id, rows) {
+    const wrap = $(id);
+    if (!wrap) return;
+    wrap.textContent = "";
+    for (const [label, value] of rows) wrap.append(noteRow(label, value));
+  }
+
+  function renderInsightKpis(data) {
+    const wrap = $("insightsKpis");
+    if (!wrap) return;
+    const study = data.study || {};
+    const latency = study.latency || {};
+    const overall = latency.overall || {};
+    const cache = study.cache || {};
+    const turns = study.turns || {};
+    const prompts = study.prompts || {};
+    wrap.textContent = "";
+    wrap.append(
+      kpiCard(
+        "TTFT · median",
+        overall.ttft ? fmtMs(overall.ttft.p50) : "–",
+        overall.ttft
+          ? `p90 ${fmtMs(overall.ttft.p90)} · ${fmtInt(overall.ttft.n)} timed steps`
+          : "no timed steps yet",
+      ),
+      kpiCard(
+        "Decode speed · median",
+        overall.tps ? fmtRate(overall.tps.p50) : "–",
+        overall.tps ? `p90 ${fmtRate(overall.tps.p90)} tokens/s` : "waiting for timestamps",
+        null,
+        ["#22d3ee", "#34d399"],
+      ),
+      kpiCard(
+        "Prompt-cache reuse",
+        `${fmtPct(cache.reusePct || 0)}`,
+        cache.drops
+          ? `${fmtCompact(cache.drops.tokens)} tokens lost · ${fmtInt(cache.drops.events)} drops`
+          : "no steps yet",
+        null,
+        ["#34d399", "#22d3ee"],
+      ),
+      kpiCard(
+        "Turns in window",
+        fmtInt(turns.prompts || 0),
+        prompts.count
+          ? `median prompt ${fmtChars(prompts.p50Chars)} · ${fmtInt(turns.switches || 0)} model switches`
+          : "no prompts yet",
+        null,
+        ["#fbbf24", "#fb7185"],
+      ),
+    );
+  }
+
+  function renderInsightTurns(data) {
+    const study = data.study || {};
+    const turns = Array.isArray(study.turnsRecent) ? study.turnsRecent : [];
+    const hide = state.insights.hideNames;
+    setText("insightsTurnsCount", `${fmtInt(turns.length)} recent`);
+    const sub = $("insightsTurnsSub");
+    if (sub) {
+      sub.textContent =
+        "One row per prompt and its reply: model, tokens, cache hit, first-token wait, speed, and cost. Prompt text is never read or shown.";
+    }
+    const rows = turns.map((turn, index) => {
+      const tr = node("tr");
+      const time = cell(new Date(turn.t).toLocaleTimeString([], { hour12: false }));
+      time.title = new Date(turn.t).toISOString();
+      const model = node("td", "model col-model");
+      model.append(node("span", null, clean(turn.model ? prettyModel(turn.model) : "Unknown model")));
+      const modelSub = [turn.provider, turn.variant ? `variant ${turn.variant}` : ""].filter(Boolean).join(" · ");
+      if (modelSub) model.append(node("span", "sub", clean(modelSub, 80)));
+      const agent = cell(clean(turn.agent || "unknown", 40));
+      const steps = cell(fmtInt(turn.steps), "num");
+      const prompt = cell(turn.promptChars == null ? "–" : fmtChars(turn.promptChars), "num");
+      const tokens = cell(fmtCompact(turn.tokens), "num");
+      tokens.title = `${fmtInt(turn.input)} in · ${fmtInt(turn.output)} out · ${fmtInt(turn.reasoning)} reasoning · ${fmtInt(turn.cacheRead)} cache read`;
+      const cache = cell(`${Number(turn.cacheHitPct || 0).toFixed(1)}%`, "num");
+      const ttft = cell(turn.ttftMs == null ? "–" : fmtMs(turn.ttftMs), "num");
+      const tps = cell(fmtRate(turn.tps), "num");
+      const rtps = cell(fmtRate(turn.rtps), "num");
+      const gap = cell(turn.gapMs == null ? "–" : fmtDuration(turn.gapMs), "num");
+      const cost = cell(fmtUsd(turn.costUsd), "num");
+      tr.append(time, model, agent, steps, prompt, tokens, cache, ttft, tps, rtps, gap, cost);
+      if (hide) tr.dataset.turn = String(index);
+      return tr;
+    });
+    insightTableRows(
+      "insightsTurnsTable",
+      "insightsTurnsEmpty",
+      rows,
+      "No completed turns in this window yet. Timings appear once OpenCode records them.",
+    );
+  }
+
+  function renderInsightLatency(study) {
+    const latency = study.latency || {};
+    const overall = latency.overall || {};
+    const models = Array.isArray(latency.models) ? latency.models : [];
+    const ttft = overall.ttft || null;
+    const tps = overall.tps || null;
+    const rtps = overall.rtps || null;
+    setText("insightsTtft", ttft ? fmtMs(ttft.p50) : "–");
+    fillNotes("insightsTtftNotes", ttft
+      ? [
+          ["p90", fmtMs(ttft.p90)],
+          ["p99", fmtMs(ttft.p99)],
+          ["mean", fmtMs(ttft.avg)],
+          ["worst", fmtMs(ttft.max)],
+          ["samples", fmtInt(ttft.n)],
+        ]
+      : [["samples", "0 · timing fields not recorded yet"]]);
+    setText("insightsTps", tps ? fmtRate(tps.p50) : "–");
+    fillNotes("insightsTpsNotes", tps
+      ? [
+          ["p90", fmtRate(tps.p90)],
+          ["p99", fmtRate(tps.p99)],
+          ["mean", fmtRate(tps.avg)],
+          ["samples", fmtInt(tps.n)],
+        ]
+      : [["samples", "0"]]);
+    setText("insightsRtps", rtps ? fmtRate(rtps.p50) : "–");
+    fillNotes("insightsRtpsNotes", rtps
+      ? [
+          ["p90", fmtRate(rtps.p90)],
+          ["p99", fmtRate(rtps.p99)],
+          ["mean", fmtRate(rtps.avg)],
+          ["samples", fmtInt(rtps.n)],
+        ]
+      : [["samples", "0"]]);
+    setText("insightsLatencyPill", `${fmtInt(latency.minSamples || 3)}+ steps = stable`);
+    setText(
+      "insightsLatencySub",
+      `Only steps whose host recorded timestamps contribute. Groups under ${fmtInt(
+        latency.minSamples || 3,
+      )} timed steps are flagged.`,
+    );
+    const rows = models.map((entry) => {
+      const tr = node("tr");
+      const name = node("td", "col-model", clean(prettyModel(entry.model)));
+      if (entry.provider) name.title = clean(entry.provider, 60);
+      const variant = cell(clean(entry.variant || "—", 30));
+      const steps = cell(
+        entry.enough ? fmtInt(entry.steps) : `${fmtInt(entry.steps)} · small sample`,
+        "num",
+      );
+      const ttftCell = (q) => cell(entry.ttft ? fmtMs(entry.ttft[q]) : "–", "num");
+      tr.append(
+        name,
+        variant,
+        steps,
+        ttftCell("p50"),
+        ttftCell("p90"),
+        ttftCell("p99"),
+        cell(entry.tps ? fmtRate(entry.tps.p50) : "–", "num"),
+        cell(entry.tps ? fmtRate(entry.tps.p90) : "–", "num"),
+        cell(entry.rtps ? fmtRate(entry.rtps.p50) : "–", "num"),
+      );
+      return tr;
+    });
+    insightTableRows(
+      "insightsLatencyTable",
+      "insightsLatencyEmpty",
+      rows,
+      "No timed steps in this window. Timing fields are recorded by newer OpenCode versions.",
+    );
+  }
+
+  function renderInsightCache(study) {
+    const cache = study.cache || {};
+    const drops = cache.drops || {};
+    setText("insightsCacheReuse", `${fmtPct(cache.reusePct || 0)}`);
+    fillNotes("insightsCacheReuseNotes", [
+      ["cache reads", fmtCompact(cache.readTokens || 0)],
+      ["prompt tokens", fmtCompact(cache.promptTokens || 0)],
+      ["fresh input", fmtCompact(cache.inputTokens || 0)],
+      ["cache writes", fmtCompact(cache.writeTokens || 0)],
+      ["steps", fmtInt(cache.steps || 0)],
+    ]);
+    setText("insightsCacheDrops", fmtCompact(drops.tokens || 0));
+    fillNotes("insightsCacheDropsNotes", [
+      ["drop events", fmtInt(drops.events || 0)],
+      ["share of cache tokens", fmtPct(drops.sharePct || 0)],
+    ]);
+    setText(
+      "insightsCacheIdle",
+      drops.avgIdleMin == null ? "–" : fmtDuration(drops.avgIdleMin * 60_000),
+    );
+    fillNotes("insightsCacheIdleNotes", [
+      [
+        "reading",
+        drops.avgIdleMin == null
+          ? "No drops to measure yet."
+          : "Long idle gaps let the provider expire the cached prefix.",
+      ],
+    ]);
+    const totalRead = Number(cache.readTokens) || 0;
+    const totalDrop = Number(drops.tokens) || 0;
+    const rows = (drops.byModel || []).map((entry) => {
+      const tr = node("tr");
+      const share = totalRead + totalDrop > 0 ? ((Number(entry.tokens) || 0) / (totalRead + totalDrop)) * 100 : 0;
+      tr.append(
+        cell(clean(prettyModel(entry.model)), "col-model"),
+        cell(fmtInt(entry.events), "num"),
+        cell(fmtCompact(entry.tokens), "num"),
+        cell(fmtPct(share), "num"),
+      );
+      return tr;
+    });
+    insightTableRows(
+      "insightsCacheTable",
+      "insightsCacheEmpty",
+      rows,
+      "No cache drops detected in this window. That is good news.",
+    );
+  }
+
+  function renderInsightContext(study) {
+    const prompts = study.prompts || {};
+    fillNotes("insightsPromptSizes", [
+      ["prompts", `${fmtInt(prompts.count || 0)} · text never returned`],
+      ["median", fmtChars(prompts.p50Chars || 0)],
+      ["p90", fmtChars(prompts.p90Chars || 0)],
+      ["largest", fmtChars(prompts.maxChars || 0)],
+      ["total", fmtChars(prompts.totalChars || 0)],
+      ["average", fmtChars(prompts.avgChars || 0)],
+    ]);
+    const turns = study.turns || {};
+    fillNotes("insightsRhythm", [
+      ["prompts", fmtInt(turns.prompts || 0)],
+      ["gaps measured", fmtInt(turns.gaps || 0)],
+      ["average gap", turns.avgGapMin == null ? "–" : fmtDuration(turns.avgGapMin * 60_000)],
+      ["gaps over 1h", fmtInt(turns.longGaps || 0)],
+      ["model switches", `${fmtInt(turns.switches || 0)} of ${fmtInt(turns.transitions || 0)} steps`],
+      ["provider switches", fmtInt(turns.providerSwitches || 0)],
+      ["switch rate", fmtPct(turns.switchRatePct || 0)],
+    ]);
+    const buckets = Array.isArray(turns.buckets) ? turns.buckets : [];
+    const wrap = $("insightsGapBars");
+    if (wrap) {
+      wrap.textContent = "";
+      const max = Math.max(1, ...buckets.map((bucket) => bucket.count || 0));
+      for (const bucket of buckets) {
+        const col = node("div", "v2-gap-col");
+        const bar = node("div", "bar");
+        const count = Number(bucket.count) || 0;
+        bar.style.height = `${Math.round(6 + (count / max) * 128)}px`;
+        bar.style.opacity = count > 0 ? "1" : "0.25";
+        bar.title = `${bucket.label} · ${fmtInt(count)} gaps`;
+        col.append(node("span", "count", fmtInt(count)), bar, node("span", "label", bucket.label));
+        wrap.append(col);
+      }
+    }
+    setText("insightsGapPill", `${fmtInt(turns.gaps || 0)} gaps`);
+    const legend = $("insightsGapLegend");
+    if (legend) {
+      legend.textContent = turns.gaps
+        ? `${fmtInt(turns.longGaps || 0)} gap${turns.longGaps === 1 ? "" : "s"} over an hour · average ${
+            turns.avgGapMin == null ? "–" : fmtDuration(turns.avgGapMin * 60_000)
+          }.`
+        : "Not enough prompts in this window to measure gaps yet.";
+    }
+  }
+
+  function renderInsightActivity(data) {
+    const study = data.study || {};
+    const hide = state.insights.hideNames;
+    const groupRows = (list) =>
+      list.map((entry) => {
+        const tr = node("tr");
+        tr.append(
+          cell(clean(entry.key, 48)),
+          cell(fmtInt(entry.steps), "num"),
+          cell(fmtInt(entry.sessions), "num"),
+          cell(fmtCompact(entry.tokens), "num"),
+          cell(fmtUsd(entry.costUsd), "num"),
+        );
+        return tr;
+      });
+    const agents = Array.isArray(study.agents) ? study.agents : [];
+    insightTableRows(
+      "insightsAgentsTable",
+      "insightsAgentsEmpty",
+      groupRows(agents),
+      "No agent metadata in this window.",
+    );
+    const projects = Array.isArray(study.projects) ? study.projects : [];
+    insightTableRows(
+      "insightsProjectsTable",
+      "insightsProjectsEmpty",
+      groupRows(projects),
+      "No project metadata in this window.",
+    );
+
+    const sessions = study.sessions || {};
+    const top = Array.isArray(sessions.top) ? sessions.top : [];
+    setText(
+      "insightsSessionsPill",
+      `${fmtInt(sessions.total || 0)} sessions · ${fmtInt(sessions.childSessions || 0)} subagent`,
+    );
+    setText(
+      "insightsSessionsSub",
+      hide
+        ? "Biggest sessions in this window. Session names are hidden by the privacy toggle above."
+        : "Biggest sessions in this window, ordered by reported cost then tokens.",
+    );
+    const sessionRows = top.map((session, index) => {
+      const tr = node("tr");
+      const name = node("td");
+      if (hide) {
+        const badge = node("span", "v2-hidden-title", `Session ${index + 1}`);
+        badge.title = "Enable “Show session names” to see titles.";
+        name.append(badge);
+      } else {
+        name.append(node("span", null, clean(session.title || "Untitled session")));
+      }
+      name.append(node("span", "sub", clean(session.modelLabel || prettyModel(session.model))));
+      tr.append(
+        name,
+        cell(clean(session.projectKey || "Unattributed", 40)),
+        cell(fmtInt(session.steps), "num"),
+        cell(fmtCompact(session.tokens), "num"),
+        cell(`${Number(session.cacheHitPct || 0).toFixed(1)}%`, "num"),
+        cell(fmtUsd(session.costUsd), "num"),
+        cell(
+          session.lastAt
+            ? new Date(session.lastAt).toLocaleDateString([], { month: "short", day: "numeric" })
+            : "–",
+          "num",
+        ),
+      );
+      return tr;
+    });
+    insightTableRows(
+      "insightsSessionsTable",
+      "insightsSessionsEmpty",
+      sessionRows,
+      "No sessions in this window.",
+    );
+
+    const git = study.git || {};
+    setText(
+      "insightsGitPill",
+      git.shellCommands ? `${fmtInt(git.mutations || 0)} mutations · ${fmtInt(git.days || 0)}d` : "—",
+    );
+    setText(
+      "insightsGitSub",
+      `Mutations run through shell tools in the last ${fmtInt(git.days || 0)} days. Command text never leaves the database.`,
+    );
+    const stats = $("insightsGitStats");
+    if (stats) {
+      stats.textContent = "";
+      const add = (label, value, tone) => {
+        const el = node("div", `v2-git-stat${tone ? ` ${tone}` : ""}`);
+        el.append(node("span", null, label), node("strong", null, value));
+        stats.append(el);
+      };
+      add("Git commands", fmtInt(git.commands || 0));
+      add("Mutations", fmtInt(git.mutations || 0));
+      add("Protected-branch ops", fmtInt(git.protectedMutations || 0), git.protectedMutations ? "warn" : "");
+      add("Shell commands", fmtInt(git.shellCommands || 0));
+    }
+    const ops = $("insightsGitOps");
+    if (ops) {
+      ops.textContent = "";
+      for (const entry of git.byOp || []) {
+        const chip = node("span", "chip");
+        chip.append(node("b", null, entry.op), ` × ${fmtInt(entry.count)}`);
+        ops.append(chip);
+      }
+    }
+    const repos = Array.isArray(git.repos) ? git.repos : [];
+    const repoRows = repos.map((repo) => {
+      const tr = node("tr");
+      const name = cell(clean(repo.name, 40));
+      name.title = clean(repo.name, 120);
+      const branch = node("td");
+      if (repo.branch) {
+        const badge = node("span", "chip", clean(repo.branch, 48));
+        branch.append(badge);
+      } else {
+        branch.append(node("span", null, "—"));
+      }
+      const protectedCell = cell(
+        fmtInt(repo.protectedMutations || 0),
+        "num",
+      );
+      if (repo.protectedMutations > 0) protectedCell.style.color = "var(--v2-amber)";
+      tr.append(
+        name,
+        branch,
+        cell(fmtInt(repo.commands), "num"),
+        cell(fmtInt(repo.mutations), "num"),
+        protectedCell,
+        cell(
+          repo.lastAt
+            ? new Date(repo.lastAt).toLocaleDateString([], { month: "short", day: "numeric" })
+            : "–",
+          "num",
+        ),
+      );
+      return tr;
+    });
+    insightTableRows(
+      "insightsGitReposTable",
+      "insightsGitEmpty",
+      repoRows,
+      "No git mutations recorded in shell tools during this window.",
+    );
+    const recent = $("insightsGitRecent");
+    if (recent) {
+      recent.textContent = "";
+      for (const entry of (git.recent || []).slice(0, 8)) {
+        const li = node("li");
+        const time = new Date(entry.t).toLocaleTimeString([], { hour12: false });
+        li.append(
+          node("span", null, time),
+          node("code", null, `git ${entry.op}`),
+          node("span", null, clean(entry.repo || "", 40)),
+        );
+        if (entry.protected) {
+          li.append(
+            node(
+              "span",
+              "flag",
+              entry.via === "branch" && entry.branch
+                ? `protected branch (${clean(entry.branch, 30)})`
+                : "targets protected branch",
+            ),
+          );
+        }
+        recent.append(li);
+      }
+    }
+  }
+
+  function renderInsights(data) {
+    const section = $("insightsSection");
+    if (!section) return;
+    const study = data && data.study;
+    const sub = $("insightsSub");
+    if (!study) {
+      if (sub) sub.textContent = "Insights are unavailable until the local database can be read.";
+      setText("insightsPill", "No data");
+      return;
+    }
+    const nf = (value) => fmtInt(value);
+    const sessionTotal = Number(study.sessions && study.sessions.total) || 0;
+    if (sub) {
+      sub.textContent = `${nf(study.steps)} steps · ${nf(sessionTotal)} sessions · last ${nf(
+        study.windowDays,
+      )} days · metadata only, prompt text is never read or returned.`;
+    }
+    setText(
+      "insightsPill",
+      `${fmtCompact(study.steps)} steps · ${fmtCompact(sessionTotal)} sessions`,
+    );
+    renderPeakPill(data);
+    renderInsightKpis(data);
+    renderInsightTurns(data);
+    renderInsightLatency(study);
+    renderInsightCache(study);
+    renderInsightContext(study);
+    renderInsightActivity(data);
+    // Keep the active tab visible after a snapshot refresh.
+    setInsightsTab(state.insights.tab);
+  }
+
+  function setInsightsTab(tab) {
+    if (!INSIGHT_TABS.includes(tab)) tab = "turns";
+    state.insights.tab = tab;
+    for (const button of document.querySelectorAll("#insightsTabs [data-insights-tab]")) {
+      const active = button.dataset.insightsTab === tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    }
+    for (const panel of document.querySelectorAll("[data-insights-panel]")) {
+      panel.hidden = panel.dataset.insightsPanel !== tab;
+    }
+  }
+
+  function initInsightsTabs() {
+    const tabs = $("insightsTabs");
+    if (!tabs) return;
+    const buttons = [...tabs.querySelectorAll("[data-insights-tab]")];
+    tabs.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-insights-tab]");
+      if (!button) return;
+      setInsightsTab(button.dataset.insightsTab);
+    });
+    tabs.addEventListener("keydown", (event) => {
+      const current = buttons.findIndex((button) => button.dataset.insightsTab === state.insights.tab);
+      if (current < 0) return;
+      let next = current;
+      if (event.key === "ArrowRight") next = (current + 1) % buttons.length;
+      else if (event.key === "ArrowLeft") next = (current - 1 + buttons.length) % buttons.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = buttons.length - 1;
+      else return;
+      event.preventDefault();
+      buttons[next].focus();
+      setInsightsTab(buttons[next].dataset.insightsTab);
+    });
+    setInsightsTab(state.insights.tab);
+  }
+
   /* ---------------- Nav state ---------------- */
 
   function renderNav(data) {
@@ -1890,6 +2785,14 @@
     }
     const providerCount = $("v2ProviderCount");
     if (providerCount) providerCount.textContent = fmtInt(all.providerCount || 0);
+    const insightsCount = $("v2InsightsCount");
+    if (insightsCount) {
+      const study = data.study || {};
+      insightsCount.textContent =
+        study.sessions && study.sessions.total != null
+          ? fmtCompact(study.sessions.total)
+          : "–";
+    }
 
     const goButton = document.querySelector('.v2-nav [data-view="go"]');
     if (goButton) goButton.hidden = !(go.detected === true);
@@ -1907,6 +2810,12 @@
     renderNav(data);
     renderOverview(data);
     renderLive(data);
+    // The Insights DOM is rebuilt from the snapshot, so only pay for it while
+    // that view is on screen; setView("insights") renders it on entry.
+    const insightsSection = $("insightsSection");
+    if (insightsSection && !insightsSection.classList.contains("v2-view-off")) {
+      renderInsights(data);
+    }
     evaluateLiveAlerts(data);
     renderLiveAlerts();
   }
@@ -1956,6 +2865,7 @@
     initSyncButton();
     initLivePrivacy();
     initLiveAlerts();
+    initInsightsTabs();
     initLiveStream();
   }
 

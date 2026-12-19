@@ -87,18 +87,18 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(usage.meta.plan, "go");
   assert.equal(usage.meta.goDetected, true);
   assert.equal(usage.meta.paidDetected, true);
-  assert.equal(usage.meta.status, "limited");
+  assert.equal(usage.meta.status, "limit-banner");
   assert.equal(usage.meta.resetSource, "server");
 
   assert.equal(usage.all.providerCount, 3);
-  assert.equal(usage.all.tracked.requests, 4);
+  assert.equal(usage.all.tracked.requests, 6);
   assert.deepEqual(
     [...usage.all.kinds].sort(),
     ["external", "free", "go"],
   );
 
-  assert.equal(usage.totals.tracked.requests, 1, "free bucket stays free-only");
-  assert.equal(usage.go.local.tracked.requests, 1, "Go rows stay out of free");
+  assert.equal(usage.totals.tracked.requests, 2, "free bucket stays free-only");
+  assert.equal(usage.go.local.tracked.requests, 2, "Go rows stay out of free");
 
   assert.equal(usage.freeQuota.published, false);
   assert.equal(usage.freeQuota.inferred.dailyRequests, 512);
@@ -114,14 +114,14 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(usage.freeQuota.boundaries[0].serverSuccesses, 3);
   assert.equal(usage.freeQuota.forecast.recent6h.requests, 3);
   assert.equal(usage.freeQuota.forecast.remaining, 509);
-  assert.equal(usage.insights.rates.last6h.requests, 3);
+  assert.equal(usage.insights.rates.last6h.requests, 5);
   assert.equal(usage.insights.spike.active, false);
 
-  assert.equal(usage.live.recentRequests.length, 3);
+  assert.equal(usage.live.recentRequests.length, 5);
   assert.equal(usage.live.minutes.length, 60);
-  assert.equal(usage.live.minutes.reduce((sum, minute) => sum + minute.requests, 0), 3);
-  assert.equal(usage.live.rates.last5m.requests, 3);
-  assert.equal(usage.live.rates.last5m.sessions, 3);
+  assert.equal(usage.live.minutes.reduce((sum, minute) => sum + minute.requests, 0), 5);
+  assert.equal(usage.live.rates.last5m.requests, 5);
+  assert.equal(usage.live.rates.last5m.sessions, 4);
   assert.equal(typeof usage.live.rates.last5m.tokens, "number");
   assert.equal(usage.live.heatmap.reduce((sum, day) => sum + day.hours.length, 0), 168);
   assert.equal(
@@ -129,15 +129,15 @@ test("server exposes free, Go, and external-provider data", async (t) => {
       (sum, day) => sum + day.hours.reduce((daySum, hour) => daySum + hour.requests, 0),
       0,
     ),
-    3,
+    5,
   );
-  assert.equal(usage.live.activeSessions, 3);
+  assert.equal(usage.live.activeSessions, 4);
   assert.equal(usage.live.heatmap.length, 7);
   assert.equal(usage.live.heatmap[6].hours.length, 24);
   for (let index = 1; index < usage.live.recentRequests.length; index += 1) {
     assert.ok(usage.live.recentRequests[index - 1].t <= usage.live.recentRequests[index].t);
   }
-  assert.equal(usage.live.topSessions7d.length, 3);
+  assert.equal(usage.live.topSessions7d.length, 4);
   assert.equal(usage.live.topSessions7d[0].id, "ses_ext");
   assert.equal(usage.live.topSessions7d[0].requests, 1);
   assert.equal(usage.live.topSessions7d[0].tokens, 45);
@@ -149,6 +149,82 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(typeof usage.live.sync.goEnabled, "boolean");
   assert.doesNotMatch(JSON.stringify(usage.live), /hello|"prompt"|tool/i);
 
+  // Study / insights block: computed from step metadata, never prompt text.
+  const study = usage.study;
+  assert.ok(study, "study block is present");
+  assert.equal(study.windowDays, 30);
+  assert.equal(study.steps, 6);
+  assert.equal(study.sessions.total, 4);
+  assert.equal(study.sessions.childSessions, 1);
+  assert.equal(study.sessions.top[0].id, "ses_ext");
+  assert.equal(study.sessions.top[0].costUsd, 0.5123);
+  assert.equal(study.sessions.top[0].child, false);
+  assert.equal(study.sessions.top.find((entry) => entry.id === "ses_child").child, true);
+  assert.equal(study.latency.minSamples, 3);
+  assert.equal(study.latency.overall.steps, 6);
+  assert.equal(study.latency.overall.ttft.n, 5);
+  assert.equal(study.latency.overall.ttft.p50, 500);
+  assert.equal(study.latency.overall.tps.n, 5);
+  assert.equal(study.latency.models.length, 3);
+  assert.equal(study.latency.models[0].key, "opencode-go/deepseek-v4.1-flash#max");
+  assert.equal(study.latency.models[0].enough, false);
+  assert.equal(study.latency.models[0].ttft.p50, 650);
+  assert.equal(study.cache.steps, 6);
+  assert.equal(study.cache.promptTokens, 325);
+  assert.equal(study.cache.readTokens, 150);
+  assert.equal(study.cache.reusePct, 46.2);
+  assert.equal(study.cache.drops.events, 1);
+  assert.equal(study.cache.drops.tokens, 60);
+  assert.equal(study.cache.drops.sharePct, 28.6);
+  assert.equal(study.cache.drops.avgIdleMin, 0.6);
+  assert.equal(study.cache.drops.byModel[0].model, "deepseek-v4.1-flash-free");
+  assert.equal(study.turns.prompts, 2);
+  assert.equal(study.turns.gaps, 1);
+  assert.equal(study.turns.avgGapMin, 0.3);
+  assert.equal(study.turns.transitions, 2);
+  assert.equal(study.turns.switches, 0);
+  assert.equal(study.turns.buckets.find((bucket) => bucket.id === "lt1m").count, 1);
+  assert.equal(study.prompts.count, 2);
+  assert.equal(study.prompts.totalChars, 48);
+  assert.equal(study.prompts.p50Chars, 24);
+  assert.equal(study.prompts.p90Chars, 39);
+  assert.equal(study.prompts.maxChars, 43);
+  assert.equal(study.prompts.textReturned, false);
+  assert.deepEqual(study.agents.map((entry) => entry.key), ["build", "plan", "explore"]);
+  assert.equal(study.agents[0].steps, 4);
+  assert.equal(study.agents[0].tokens, 365);
+  assert.equal(study.agents[0].costUsd, 0.5123);
+  assert.equal(study.agents[0].sessions, 2);
+  assert.deepEqual(study.projects.map((entry) => entry.key), ["beta", "alpha"]);
+  assert.equal(study.projects[0].steps, 3);
+  assert.equal(study.projects[0].tokens, 215);
+  assert.equal(study.turnsRecent.length, 4);
+  assert.equal(study.turnsRecent[0].t, study.turnsRecent[0].t);
+  assert.equal(study.turnsRecent[0].steps, 2);
+  assert.equal(study.turnsRecent[0].tokens, 170);
+  assert.equal(study.turnsRecent[0].cacheHitPct, 87.5);
+  assert.equal(study.turnsRecent[0].ttftMs, 500);
+  assert.equal(study.turnsRecent[0].promptChars, 43);
+  assert.equal(study.turnsRecent[0].gapMs, 20_000);
+  assert.equal(study.git.days, 14);
+  assert.equal(study.git.scannedToolParts, 7);
+  assert.equal(study.git.shellCommands, 7);
+  assert.equal(study.git.commands, 5);
+  assert.equal(study.git.mutations, 6);
+  assert.equal(study.git.protectedMutations, 1);
+  assert.equal(study.git.repos.length, 1);
+  assert.equal(study.git.repos[0].name, "alpha");
+  assert.equal(study.git.repos[0].mutations, 6);
+  assert.equal(study.git.repos[0].protectedMutations, 1);
+  assert.equal(study.git.recent.find((entry) => entry.op === "push").protected, true);
+  assert.equal(study.git.recent.find((entry) => entry.op === "checkout").protected, false);
+  const studyText = JSON.stringify(study);
+  assert.doesNotMatch(studyText, /hello/);
+  assert.doesNotMatch(studyText, /second, longer/);
+  assert.doesNotMatch(studyText, /secret commit text/);
+  assert.doesNotMatch(studyText, /feat\/main-fix/);
+  assert.doesNotMatch(studyText, /origin main/);
+
   const anthropic = usage.all.providers.find((p) => p.provider === "anthropic");
   assert.ok(anthropic, "external provider is detected");
   assert.equal(anthropic.plan, "API");
@@ -156,7 +232,7 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.equal(anthropic.costUsd, 0.5123);
 
   const goProvider = usage.all.providers.find((p) => p.kind === "go");
-  assert.equal(goProvider.requests, 1);
+  assert.equal(goProvider.requests, 2);
   assert.equal(goProvider.costUsd, 0, "Go is subscription-included locally");
 
   assert.ok(usage.all.plans.includes("API"));
@@ -185,7 +261,22 @@ test("server exposes free, Go, and external-provider data", async (t) => {
   assert.match(dashboard.text, /id="goSection"/);
   assert.match(dashboard.text, /src="\/palette.js"/);
   assert.match(dashboard.text, /src="\/live-rules.js"/);
+  assert.match(dashboard.text, /src="\/sanitize.js"/);
+  assert.match(dashboard.text, /src="\/insights.js"/);
   assert.match(dashboard.text, /src="\/v2.js"/);
+  assert.match(dashboard.text, /id="insightsSection"/);
+  assert.match(dashboard.text, /data-view="insights"/);
+  assert.match(dashboard.text, /id="insightsTurnsTable"/);
+  assert.match(dashboard.text, /id="insightsLatencyTable"/);
+  assert.match(dashboard.text, /id="insightsGapBars"/);
+  assert.match(dashboard.text, /id="insightsSessionsTable"/);
+  assert.match(dashboard.text, /id="insightsGitReposTable"/);
+  assert.match(dashboard.text, /id="peakPill"/);
+  assert.match(dashboard.text, /id="peakConfigPanel"/);
+  assert.match(dashboard.text, /id="peakWindowsInput"/);
+  assert.match(dashboard.text, /id="peakApplyBtn"/);
+  assert.match(dashboard.text, /id="peakResetBtn"/);
+  assert.match(dashboard.text, /id="insightsHideNames" checked/);
   assert.match(dashboard.text, /id="liveSection"/);
   assert.match(dashboard.text, /id="livePulseChart"/);
   assert.match(dashboard.text, /id="liveHideSessions" checked/);
@@ -244,14 +335,24 @@ test("server exposes free, Go, and external-provider data", async (t) => {
     const dataLine = raw.split("\n").find((line) => line.startsWith("data: "));
     assert.ok(dataLine, "SSE usage event has a data line");
     const live = JSON.parse(dataLine.slice(6));
-    assert.equal(live.live.recentRequests.length, 3);
+    assert.equal(live.live.recentRequests.length, 5);
     assert.equal(live.live.heatmap.length, 7);
+    assert.equal(live.study.steps, 6);
   } finally {
     clearTimeout(sseTimer);
     sseController.abort();
   }
   assert.equal(widget.res.status, 200);
   assert.match(widget.text, /renderGoWidget/);
+  assert.match(widget.text, /id="peakBadge"/);
+  assert.match(widget.text, /src="\/sanitize.js"/);
+
+  const insightsScript = await get(server.port, "/insights.js");
+  assert.equal(insightsScript.res.status, 200);
+  assert.match(insightsScript.text, /summarizeGit/);
+  const sanitizeScript = await get(server.port, "/sanitize.js");
+  assert.equal(sanitizeScript.res.status, 200);
+  assert.match(sanitizeScript.text, /sanitizeTerminal/);
 
   const combined =
     health.text + JSON.stringify(usage) + allCsv.text + goCsv.text + freeCsv.text;

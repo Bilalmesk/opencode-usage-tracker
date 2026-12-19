@@ -14,6 +14,15 @@
     "inferredDailyRequests": 512,
     "inferredNewNetworkRequests": 1024
   },
+  "insights": {
+    "days": 30,
+    "stepLimit": 25000,
+    "promptLimit": 500,
+    "gitDays": 14,
+    "gitRows": 4000,
+    "gitHeadChars": 8000,
+    "gitBranch": true
+  },
   "console": {
     "baseUrl": "https://opencode.ai",
     "orgId": "",

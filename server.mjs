@@ -18,8 +18,23 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { exec } from "node:child_process";
 
+// Browser-safe pure modules attach to globalThis when imported as side effects.
+import "./public/sanitize.js";
+import "./public/insights.js";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
+const { sanitizeLine } = globalThis.ocSanitize;
+const {
+  aggregateLatency,
+  parseGitHead,
+  recentTurns,
+  summarizeCache,
+  summarizeGit,
+  summarizeGroups,
+  summarizePrompts,
+  summarizeTurns,
+} = globalThis.ocInsights;
 
 /* ------------------------------------------------------------------ */
 /* Config                                                              */
@@ -33,6 +48,20 @@ const DEFAULT_CONFIG = {
   chartDays: 30,
   defaultMetric: "requests",
   minHitPointsForEstimate: 3,
+  // Study panels read richer per-step and prompt metadata. Bounded so a large
+  // database never turns into a long scan on every refresh.
+  insights: {
+    days: 30,
+    stepLimit: 25000,
+    promptLimit: 500,
+    promptChars: 2000,
+    gitDays: 14,
+    gitRows: 4000,
+    gitHeadChars: 8000,
+    // Read `.git/HEAD` to label the current branch. Local only, read-only;
+    // disable to keep the tracker from touching anything outside the DB.
+    gitBranch: true,
+  },
   // Clearly labelled inference, never presented as the published cap.
   // 512 is the best fit to the one fully logged boundary: 511 server-side
   // free successes followed by a 429 on 2026-11-18 (512 events). The old
@@ -101,6 +130,7 @@ function loadConfig() {
       prices: { ...DEFAULT_CONFIG.prices, ...(raw.prices || {}) },
       fallback: { ...DEFAULT_CONFIG.fallback, ...(raw.fallback || {}) },
       freeQuota: { ...DEFAULT_CONFIG.freeQuota, ...(raw.freeQuota || {}) },
+      insights: { ...DEFAULT_CONFIG.insights, ...(raw.insights || {}) },
       console: { ...DEFAULT_CONFIG.console, ...(raw.console || {}) },
       freeModels: Array.isArray(raw.freeModels) ? raw.freeModels : DEFAULT_CONFIG.freeModels,
     };
@@ -283,11 +313,13 @@ function listValueOf(modelID, tokens) {
 
 function prettyModel(id) {
   if (!id) return "Unknown model";
-  if (PRETTY_MODELS[id]) return PRETTY_MODELS[id];
-  return String(id)
-    .replace(/-free$/i, " Free")
-    .replace(/-/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const label =
+    PRETTY_MODELS[id] ||
+    String(id)
+      .replace(/-free$/i, " Free")
+      .replace(/-/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  return sanitizeLine(label, 100) || "Unknown model";
 }
 
 function safeReadJsonBody(req) {
@@ -1148,26 +1180,56 @@ function goSummary(local) {
 /* Data collection                                                     */
 /* ------------------------------------------------------------------ */
 
+// One expression parses the JSON column once and walks the paths in memory;
+// separate json_extract() calls re-parse the whole document for every field,
+// which is the difference between a fast refresh and a multi-second scan.
 const ASSISTANT_QUERY = `
   SELECT
     time_created AS t,
     session_id AS sid,
-    json_extract(data, '$.model.providerID') AS provider,
-    json_extract(data, '$.model.id') AS model,
-    json_extract(data, '$.tokens.input') AS input,
-    json_extract(data, '$.tokens.output') AS output,
-    json_extract(data, '$.tokens.reasoning') AS reasoning,
-    json_extract(data, '$.tokens.cache.read') AS cache_read,
-    json_extract(data, '$.tokens.cache.write') AS cache_write,
-    json_extract(data, '$.cost') AS cost,
-    json_extract(data, '$.error.type') AS error_type,
-    json_extract(data, '$.error.status') AS error_status,
-    json_extract(data, '$.error.retryAfterMs') AS retry_after_ms,
-    json_extract(data, '$.error.message') AS error_message
+    json_extract(data, '$.model', '$.tokens', '$.cost', '$.error', '$.time', '$.agent') AS extras
   FROM session_message
   WHERE type = 'assistant' AND time_created >= ?
   ORDER BY time_created ASC
 `;
+
+/** Flattens the multi-path JSON array into the row shape the scan expects. */
+function flattenAssistantRow(row) {
+  let extras;
+  try {
+    extras = JSON.parse(row.extras || "null");
+  } catch {
+    extras = null;
+  }
+  const model = (Array.isArray(extras) && extras[0]) || {};
+  const tokens = (Array.isArray(extras) && extras[1]) || {};
+  const cache = (tokens && tokens.cache) || {};
+  const error = (Array.isArray(extras) && extras[3]) || null;
+  const time = (Array.isArray(extras) && extras[4]) || null;
+  const value = (index) => (Array.isArray(extras) ? extras[index] : null);
+  return {
+    t: row.t,
+    sid: row.sid,
+    provider: model && model.providerID != null ? model.providerID : null,
+    model: model && model.id != null ? model.id : null,
+    variant: model && model.variant != null ? model.variant : null,
+    input: tokens && tokens.input,
+    output: tokens && tokens.output,
+    reasoning: tokens && tokens.reasoning,
+    cache_read: cache && cache.read,
+    cache_write: cache && cache.write,
+    cost: value(2),
+    error_type: error && error.type != null ? error.type : null,
+    error_status: error && error.status != null ? error.status : null,
+    retry_after_ms: error && error.retryAfterMs != null ? error.retryAfterMs : null,
+    error_message: error && error.message != null ? error.message : null,
+    agent: value(5) != null ? value(5) : null,
+    created: time && time.created != null ? time.created : null,
+    first_token: time && time.firstToken != null ? time.firstToken : null,
+    streamed: time && time.streamed != null ? time.streamed : null,
+    completed: time && time.completed != null ? time.completed : null,
+  };
+}
 
 const USER_QUERY = `
   SELECT time_created AS t, session_id AS sid
@@ -1176,7 +1238,136 @@ const USER_QUERY = `
   ORDER BY time_created ASC
 `;
 
-const SESSION_QUERY = `SELECT id, title FROM session_v2`;
+const SESSION_QUERY = `SELECT id, title, parent_id, directory, agent FROM session_v2`;
+
+/**
+ * Git activity is read from shell tool calls. `session_part` has no index on
+ * the JSON name, so walk rowid batches backwards from the newest row, stop as
+ * soon as the batches age out of the window, and keep only shell parts that
+ * mention git. At most `gitRows` matches are kept and each head is clipped to
+ * `gitHeadChars`; one huge command line is clipped, never skipped.
+ */
+function collectGitShellRows(db, since, options) {
+  const rows = [];
+  const maxRows = Math.max(1, Number(options.gitRows) || 4000);
+  const headChars = Math.max(1000, Number(options.gitHeadChars) || 8000);
+  const batch = 3000;
+  let maxRowId;
+  try {
+    maxRowId = Number(db.prepare("SELECT MAX(rowid) AS m FROM session_part").get().m);
+  } catch {
+    return rows;
+  }
+  if (!Number.isFinite(maxRowId)) return rows;
+  const query = db.prepare(
+    "SELECT rowid AS rid, session_id AS sid, time_created AS t, substr(data, 1, ?) AS head FROM session_part WHERE rowid > ? AND rowid <= ? AND type = 'tool'",
+  );
+  let staleBatches = 0;
+  for (let upper = maxRowId + 1; upper > 0 && rows.length < maxRows; upper -= batch) {
+    const lower = Math.max(0, upper - batch);
+    const chunk = query.all(headChars, lower, upper);
+    let sawRecent = false;
+    for (const row of chunk) {
+      const t = Number(row.t);
+      if (!Number.isFinite(t) || t < since) continue;
+      sawRecent = true;
+      const head = String(row.head || "");
+      if (!head.includes('"shell"') || !head.includes("git")) continue;
+      rows.push({ sid: row.sid, t, dir: null, head });
+      if (rows.length >= maxRows) break;
+    }
+    // Batches are ordered by rowid, not time; one old batch is not proof the
+    // next is old, so only stop after two consecutive stale batches.
+    staleBatches = sawRecent ? 0 : staleBatches + 1;
+    if (staleBatches >= 2) break;
+  }
+  return rows;
+}
+
+/**
+ * Reads the current branch name from `<dir>/.git/HEAD` without spawning git
+ * or writing anything. Handles `.git` directories, `.git` files (worktrees,
+ * submodules) and walks up to three parent folders for sub-directory
+ * sessions. Returns null when no readable branch exists.
+ */
+function readGitBranch(dir) {
+  if (!dir) return null;
+  let base = String(dir);
+  for (let depth = 0; depth < 4; depth += 1) {
+    try {
+      const dotGit = path.join(base, ".git");
+      const stat = fs.statSync(dotGit);
+      if (stat.isDirectory()) {
+        return parseGitHead(fs.readFileSync(path.join(dotGit, "HEAD"), "utf8"));
+      }
+      if (stat.isFile() && stat.size < 4096) {
+        const text = fs.readFileSync(dotGit, "utf8");
+        const match = /^gitdir:\s*(.+)$/m.exec(text);
+        if (!match) return null;
+        const gitDir = path.resolve(base, match[1].trim());
+        return parseGitHead(fs.readFileSync(path.join(gitDir, "HEAD"), "utf8"));
+      }
+      return null;
+    } catch {
+      /* not a repo at this level; try the parent folder */
+    }
+    const parent = path.dirname(base);
+    if (parent === base) break;
+    base = parent;
+  }
+  return null;
+}
+
+/** Extracts the command string from a clipped tool-part JSON head, if present. */
+function shellCommandFromHead(head) {
+  try {
+    const parsed = JSON.parse(head);
+    if (!parsed || parsed.type !== "tool" || parsed.name !== "shell") return "";
+    const command = parsed.state && parsed.state.input && parsed.state.input.command;
+    return typeof command === "string" ? command : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Prompt sizes only: the text itself is never selected. */
+const PROMPT_QUERY = `
+  SELECT
+    time_created AS t,
+    session_id AS sid,
+    length(CAST(json_extract(data, '$.text') AS TEXT)) AS chars
+  FROM session_message
+  WHERE type = 'user' AND time_created >= ?
+  ORDER BY time_created DESC
+  LIMIT ?
+`;
+
+const GIT_PART_QUERY = `
+  SELECT
+    p.session_id AS sid,
+    p.time_created AS t,
+    s.directory AS dir,
+    s.title AS title,
+    p.data AS data
+  FROM session_part p
+  LEFT JOIN session_v2 s ON s.id = p.session_id
+  WHERE p.type = 'tool' AND p.time_created >= ?
+  ORDER BY p.rowid DESC
+`;
+
+function cleanLabel(value, fallback = "") {
+  const text = sanitizeLine(value == null ? fallback : value);
+  return text || fallback;
+}
+
+/** Case-insensitive column probe so one SELECT works on old and new schemas. */
+function tableColumns(db, table) {
+  try {
+    return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name));
+  } catch {
+    return new Set();
+  }
+}
 
 function emptyTokens() {
   return { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
@@ -1409,18 +1600,50 @@ function buildData() {
     };
   }
 
+  const studyOptions = {
+    days: Math.max(1, Number(config.insights.days) || 30),
+    stepLimit: Math.max(100, Number(config.insights.stepLimit) || 25000),
+    promptLimit: Math.max(10, Number(config.insights.promptLimit) || 500),
+    promptChars: Math.max(1, Number(config.insights.promptChars) || 2000),
+    gitDays: Math.max(1, Number(config.insights.gitDays) || 14),
+    gitRows: Math.max(10, Number(config.insights.gitRows) || 4000),
+    gitHeadChars: Math.max(1000, Number(config.insights.gitHeadChars) || 8000),
+    gitBranch: config.insights.gitBranch !== false,
+  };
+  const studyNow = Date.now();
+  const studyStart = studyNow - studyOptions.days * DAY_MS;
+  const promptsStart = studyStart;
+
   let assistantRows;
   let userRows;
   let sessionRows;
+  let promptRows = [];
+  let gitPartRows = [];
   try {
-    assistantRows = db.prepare(ASSISTANT_QUERY).all(windowStart);
+    assistantRows = db.prepare(ASSISTANT_QUERY).all(windowStart).map(flattenAssistantRow);
     userRows = db.prepare(USER_QUERY).all(windowStart);
-    sessionRows = db.prepare(SESSION_QUERY).all();
+    const sessionColumns = tableColumns(db, "session_v2");
+    const sessionSelect = ["id", "title"];
+    for (const optional of ["parent_id", "directory", "agent"]) {
+      if (sessionColumns.has(optional)) sessionSelect.push(optional);
+    }
+    sessionRows = db.prepare(`SELECT ${sessionSelect.join(", ")} FROM session_v2`).all();
+    try {
+      promptRows = db.prepare(PROMPT_QUERY).all(promptsStart, studyOptions.promptLimit);
+    } catch {
+      promptRows = [];
+    }
+    try {
+      gitPartRows = collectGitShellRows(db, studyNow - studyOptions.gitDays * DAY_MS, studyOptions);
+    } catch {
+      gitPartRows = [];
+    }
   } finally {
     db.close();
   }
 
   const sessionTitles = new Map(sessionRows.map((s) => [s.id, s.title]));
+  const sessionMeta = new Map(sessionRows.map((s) => [s.id, s]));
 
   const days = new Map();
   const successRows = [];
@@ -2725,6 +2948,217 @@ function buildData() {
       lastAt: m.lastAt ? new Date(m.lastAt).toISOString() : null,
     }));
 
+  /* Study panels: latency, prompt-cache reuse, turn rhythm, agent/project
+     attribution, prompt sizes, recent turns and git activity. Everything is
+     derived from metadata; prompt text and shell command text never leave
+     this function. */
+  const studySteps = [];
+  for (const row of assistantRows) {
+    const t = Number(row.t);
+    if (!Number.isFinite(t) || t < studyStart) continue;
+    if (!row.model || row.error_type) continue;
+    const info = classify(row.provider, row.model);
+    const input = n(row.input);
+    const output = n(row.output);
+    const reasoning = n(row.reasoning);
+    const cacheRead = n(row.cache_read);
+    const cacheWrite = n(row.cache_write);
+    studySteps.push({
+      t,
+      sessionId: row.sid || null,
+      provider: info.provider,
+      providerName: info.providerName,
+      kind: info.kind,
+      model: row.model,
+      variant: row.variant || "",
+      agent: row.agent || "unknown",
+      input,
+      output,
+      reasoning,
+      cacheRead,
+      cacheWrite,
+      total: input + output + reasoning + cacheRead + cacheWrite,
+      costUsd: Number(row.cost) || 0,
+      created: row.created != null ? Number(row.created) : null,
+      firstToken: row.first_token != null ? Number(row.first_token) : null,
+      streamed: row.streamed != null ? Number(row.streamed) : null,
+      completed: row.completed != null ? Number(row.completed) : null,
+    });
+  }
+  studySteps.sort((a, b) => a.t - b.t);
+  // Older schemas may lack time.*; estimate when the host logged nothing so
+  // turn grouping still works. Timing metrics stay null unless recorded.
+  const timelineSteps = studySteps.map((step) => {
+    const end = step.streamed ?? step.completed ?? step.t;
+    return { ...step, created: step.created ?? step.t, streamed: end };
+  });
+
+  const studyPrompts = [];
+  for (const row of promptRows) {
+    const t = Number(row.t);
+    if (!Number.isFinite(t) || t > studyNow) continue;
+    studyPrompts.push({
+      sessionId: row.sid || null,
+      t,
+      chars: Math.max(0, Number(row.chars) || 0),
+    });
+  }
+  studyPrompts.sort((a, b) => a.t - b.t);
+  // Exclude plugin-injected system-ish prompts? Only real user prompts are
+  // counted, so nothing else to filter here.
+
+  const projectKeyOf = (step) => {
+    const session = step.sessionId ? sessionMeta.get(step.sessionId) : null;
+    if (!session || !session.directory) return "Unattributed";
+    const directory = String(session.directory).replace(/[\\/]+$/, "");
+    const parts = directory.split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] || directory;
+  };
+  const projectKeys = new Map(studySteps.map((step) => [step.sessionId, projectKeyOf(step)]));
+  const sessionTree = new Map();
+  for (const session of sessionRows) {
+    sessionTree.set(session.id, {
+      id: session.id,
+      title: sanitizeLine(session.title || "Untitled session", 160) || "Untitled session",
+      parentId: session.parent_id || null,
+      directory: session.directory ? sanitizeLine(session.directory, 160) : null,
+      agent: session.agent ? sanitizeLine(session.agent, 60) : null,
+    });
+  }
+  const studySessionRollup = new Map();
+  for (const step of studySteps) {
+    const sid = step.sessionId || "(none)";
+    let entry = studySessionRollup.get(sid);
+    if (!entry) {
+      entry = {
+        id: sid,
+        title: sessionTree.get(sid)?.title || "Untitled session",
+        parentId: sessionTree.get(sid)?.parentId || null,
+        child: Boolean(sessionTree.get(sid)?.parentId),
+        projectKey: projectKeys.get(step.sessionId) || "Unattributed",
+        agent: step.agent,
+        steps: 0,
+        tokens: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        input: 0,
+        write: 0,
+        costUsd: 0,
+        lastAt: 0,
+        model: step.model,
+      };
+      studySessionRollup.set(sid, entry);
+    }
+    entry.steps += 1;
+    entry.tokens += step.total;
+    entry.input += step.input;
+    entry.cacheRead += step.cacheRead;
+    entry.cacheWrite += step.cacheWrite;
+    entry.costUsd += step.costUsd;
+    entry.lastAt = Math.max(entry.lastAt, step.t);
+    entry.model = step.model;
+  }
+  const studySessions = [...studySessionRollup.values()]
+    .map((entry) => ({
+      id: entry.id,
+      title: entry.title,
+      parentId: entry.parentId,
+      child: entry.child,
+      projectKey: entry.projectKey,
+      agent: entry.agent,
+      steps: entry.steps,
+      tokens: entry.tokens,
+      cacheHitPct:
+        entry.input + entry.cacheRead + entry.cacheWrite > 0
+          ? round((entry.cacheRead / (entry.input + entry.cacheRead + entry.cacheWrite)) * 100, 1)
+          : 0,
+      costUsd: round(entry.costUsd, 4),
+      lastAt: new Date(entry.lastAt).toISOString(),
+      model: entry.model,
+      modelLabel: prettyModel(entry.model),
+    }))
+    .sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens)
+    .slice(0, 50);
+
+  const latency = aggregateLatency(timelineSteps, { minSamples: 3 });
+  const cache = summarizeCache(timelineSteps);
+  const turns = summarizeTurns(
+    timelineSteps,
+    studyPrompts.map((prompt) => ({ sessionId: prompt.sessionId, t: prompt.t })),
+  );
+  const byAgent = summarizeGroups(studySteps, {
+    keyOf: (step) => step.agent || "unknown",
+    limit: 12,
+  });
+  const byProject = summarizeGroups(studySteps, {
+    keyOf: (step) => projectKeys.get(step.sessionId) || "Unattributed",
+    limit: 12,
+  });
+  const promptSizes = summarizePrompts(studyPrompts);
+  const turnsRecent = recentTurns(timelineSteps, studyPrompts, 20);
+
+  const gitInput = [];
+  const branchByDir = new Map();
+  for (const row of gitPartRows) {
+    const command = shellCommandFromHead(String(row.head || ""));
+    if (!command) continue;
+    const dir = row.sid && sessionMeta.get(row.sid) ? sessionMeta.get(row.sid).directory : null;
+    const key = dir || "";
+    gitInput.push({ t: Number(row.t) || 0, dir: key, command });
+    if (key && !branchByDir.has(key)) {
+      branchByDir.set(key, studyOptions.gitBranch ? readGitBranch(key) : null);
+    }
+  }
+  // Current branch per repository, read from its `.git/HEAD` (read-only).
+  // Missing directories, unreadable worktrees and detached HEADs simply stay
+  // unknown; an explicit protected target is still flagged without a branch.
+  const branchesByDir = {};
+  for (const [dir, branch] of branchByDir) {
+    if (branch) branchesByDir[dir] = branch;
+  }
+  const git = summarizeGit(gitInput, { protectedNames: ["main", "master"], branchesByDir });
+
+  const study = {
+    windowDays: studyOptions.days,
+    generatedAt: new Date(studyNow).toISOString(),
+    steps: studySteps.length,
+    sessions: studySessions.length,
+    latency: {
+      minSamples: latency.minSamples,
+      overall: latency.overall,
+      models: latency.models.slice(0, 15).map((entry) => ({
+        ...entry,
+        modelLabel: prettyModel(entry.model),
+      })),
+    },
+    cache,
+    turns,
+    prompts: {
+      ...promptSizes,
+      // Prompt text is never returned; sizes are the only signal.
+      textReturned: false,
+    },
+    agents: byAgent,
+    projects: byProject,
+    turnsRecent,
+    sessions: {
+      top: studySessions.slice(0, 12),
+      childSessions: studySessions.filter((entry) => entry.child).length,
+      total: studySessionRollup.size,
+    },
+    git: {
+      days: studyOptions.gitDays,
+      shellCommands: git.shellCommands,
+      commands: git.commands,
+      mutations: git.mutations,
+      protectedMutations: git.protectedMutations,
+      byOp: git.byOp,
+      repos: git.repos,
+      recent: git.recent,
+      scannedToolParts: gitPartRows.length,
+    },
+  };
+
   const chartDays = allDays.slice(-config.chartDays).map((d) => serializeDay(d, estimates));
 
   const recentLimitEvents = (() => {
@@ -2852,6 +3286,7 @@ function buildData() {
     totals,
     freeQuota,
     insights,
+    study,
     live,
     go,
     all: allUsage,

@@ -56,7 +56,19 @@ The suite has three parts:
 - `test/live-rules.test.mjs` — loads `public/live-rules.js` in a VM and tests
   cooldowns, severity escalation, cooldown migration, unconfigured sync
   errors, disabled rules, sub-2× spikes, cost spikes, the visible volume floor,
-  the stream watchdog decision, and empty snapshots.
+  the stream watchdog decision, custom peak windows (including wrapping
+  windows and weekends), custom peak models, countdown formatting, and empty
+  snapshots.
+- `test/insights.test.mjs` — loads `public/insights.js` and tests latency
+  quantiles and grouping, prompt-cache drops and the OpenAI noise rule, reuse,
+  turn gaps and model switches, agent/project attribution, prompt-size
+  statistics, recent turns, git command parsing (compound commands, quoted
+  paths, read-only commands), protected-branch targeting, current-branch
+  protection, `.git/HEAD` parsing, and that command text never appears in the
+  result.
+- `test/sanitize.test.mjs` — loads `public/sanitize.js` and tests escape,
+  control and bidi stripping, surrogate-safe truncation, and the single-line
+  variant.
 
 Useful env vars for tests:
 
@@ -74,14 +86,18 @@ one.
 
 | Path | Purpose |
 | ---- | ------- |
-| `server.mjs` | SQLite reader, classification, free/Go/all aggregation, Console sync, HTTP API |
+| `server.mjs` | SQLite reader, classification, free/Go/all aggregation, `study` insights, Console sync, HTTP API |
 | `public/index.html` | V2 shell, view markup, CSS, and client render functions |
-| `public/v2.js` | Sidebar views, command palette, theme, overview charts, Live SSE stream, alert UI |
-| `public/live-rules.js` | Pure alert evaluation (no DOM/storage/timers), shared with tests |
+| `public/v2.js` | Sidebar views, command palette, theme, overview charts, Live SSE stream, alert UI, Insights, peak schedule |
+| `public/live-rules.js` | Pure alert evaluation and peak schedule/countdown helpers (no DOM/storage/timers), shared with tests |
+| `public/insights.js` | Pure latency, cache, turn, attribution, prompt-size, and git derivations, shared with tests |
+| `public/sanitize.js` | Display-only sanitizer for labels that come from the database |
 | `public/palette.js` | Stable per-provider colors shared by charts and widget |
 | `public/compact.html` | Compact widget |
 | `test-support/fixture.mjs` | Synthetic OpenCode database |
 | `test/smoke.test.mjs` | End-to-end API/UI smoke test |
+| `test/insights.test.mjs` | Unit tests for the pure insights module |
+| `test/sanitize.test.mjs` | Unit tests for the display sanitizer |
 | `test/syntax.test.mjs` | Offline syntax checks |
 | `.github/workflows/ci.yml` | CI on pushes and pull requests |
 
@@ -133,6 +149,19 @@ clearly labelled source.
   closes the mobile drawer, and every new button needs a focus-visible state.
 - Keep the render functions dependency-free and defensive: API fields may be
   absent when a feature is disabled or a sync has not run yet.
+- The **Insights** view is rendered by `renderInsights()` and its per-tab
+  renderers in `public/v2.js`. Keep derivations in `public/insights.js` (pure,
+  unit-tested) and the server-side extraction in `buildData`'s `study` block.
+  Never return prompt text, tool output, shell command text, or file contents
+  in `study`; prompts contribute `chars` and shell calls contribute only the
+  parsed git subcommand. Every DB-derived label must pass through
+  `sanitize.js` before it reaches the DOM (`clean()` in `v2.js`).
+- The **peak schedule** (`renderPeakConfigForm`, `applyPeakConfigFromForm`,
+  `resetPeakConfig`, `renderPeakPill`) stores custom windows/models in
+  `oc-live-rules.peak.config` and badge preferences in `oc-peak-prefs`; the
+  compact widget reads the same keys. Keep schedule math in
+  `public/live-rules.js` and add a `test/live-rules.test.mjs` case for any
+  window or model change.
 - Test at narrow widths; the provider tables scroll horizontally and the
   topbar wraps.
 - Respect `prefers-reduced-motion` and keep focus-visible styles.
