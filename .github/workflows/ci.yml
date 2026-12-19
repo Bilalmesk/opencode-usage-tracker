@@ -37,6 +37,9 @@ jobs:
       - name: Syntax check
         run: |
           node --check server.mjs
+          node --check cli.mjs
+          node --check lib/usage.mjs
+          node --check lib/mcp.mjs
           node --check public/v2.js
           node --check public/live-rules.js
           node --check public/insights.js

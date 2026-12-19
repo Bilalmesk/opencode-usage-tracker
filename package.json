@@ -1,17 +1,25 @@
 {
   "name": "opencode-usage-tracker",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
-  "description": "Local, read-only dashboard for OpenCode free, Go, Zen, and external-provider usage.",
+  "description": "Local, read-only usage tracker for OpenCode: dashboard, terminal reports, HTML reports, and an MCP server.",
   "engines": {
     "node": ">=24"
+  },
+  "bin": {
+    "oc-usage": "cli.mjs"
   },
   "scripts": {
     "start": "node server.mjs",
     "open": "node server.mjs --open",
     "widget": "node server.mjs --open-compact",
+    "report": "node cli.mjs report",
+    "monthly": "node cli.mjs monthly",
+    "daily": "node cli.mjs daily",
+    "models": "node cli.mjs models",
+    "mcp": "node cli.mjs mcp",
     "test": "node --test",
-    "check": "node --check server.mjs && node --test test/syntax.test.mjs"
+    "check": "node --check server.mjs && node --check cli.mjs && node --check lib/usage.mjs && node --check lib/mcp.mjs && node --test test/syntax.test.mjs"
   }
 }

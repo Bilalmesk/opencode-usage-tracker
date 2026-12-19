@@ -50,6 +50,7 @@
       <nav class="nav" aria-label="Primary">
         <a href="#live">Live view</a>
         <a href="#insights">Insights</a>
+        <a href="#cli">CLI &amp; MCP</a>
         <a href="#evidence">Evidence</a>
         <a href="#privacy">Privacy</a>
         <a href="#install">Install</a>
@@ -351,6 +352,36 @@
         </ul>
       </section>
 
+      <section class="section split" id="cli" aria-labelledby="cli-title">
+        <div class="section-copy">
+          <p class="section-kicker">CLI &amp; MCP</p>
+          <h2 id="cli-title">Ask your agent for the numbers.</h2>
+          <p>
+            The same local data is one command away: a monthly report with share of tokens and share of cost per
+            model, a self-contained HTML report, and a stdio MCP server your agent can call directly. No
+            dependencies, read-only, prompt text never read.
+          </p>
+          <ul class="check-list">
+            <li><span class="check" aria-hidden="true">✓</span><code>node cli.mjs report --html</code> writes a printable report</li>
+            <li><span class="check" aria-hidden="true">✓</span>Token/cost shares, composition, highlights, daily chart</li>
+            <li><span class="check" aria-hidden="true">✓</span><code>node cli.mjs mcp</code> exposes six usage tools to any agent</li>
+            <li><span class="check" aria-hidden="true">✓</span>Fork copies deduplicated; failed calls excluded</li>
+          </ul>
+          <a class="text-link" href="https://github.com/Bilalmesk/opencode-usage-tracker#terminal-reports-html-report-and-mcp-server">Read the CLI and MCP notes <span aria-hidden="true">→</span></a>
+        </div>
+
+        <div class="terminal">
+          <div class="terminal-head">
+            <span><i class="window-dots" aria-hidden="true"><i></i><i></i><i></i></i> PowerShell / bash</span>
+          </div>
+          <pre aria-hidden="true"><code><span class="prompt">$</span> node cli.mjs report --month 2026-12
+<span class="prompt">$</span> node cli.mjs report --html --open
+<span class="prompt">$</span> node cli.mjs mcp      # stdio MCP for agents
+<span class="prompt">$</span> node cli.mjs monthly --last 6</code></pre>
+          <div class="terminal-foot"><span>Report</span><b>tokens · cost shares · cache · highlights</b><span class="terminal-note">local only</span></div>
+        </div>
+      </section>
+
       <section class="install" id="install" aria-labelledby="install-title">
         <div class="install-copy">
           <p class="section-kicker">Run it locally</p>
@@ -390,7 +421,7 @@ node server.mjs --open</span>
         <span class="brand-mark small" aria-hidden="true">
           <svg viewBox="0 0 32 32" fill="none"><path d="M7 22V10l9 7 9-7v12" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </span>
-        <span>OpenCode Usage Tracker <em>v3.1.0</em></span>
+        <span>OpenCode Usage Tracker <em>v3.2.0</em></span>
       </div>
       <p>Local by design. No accounts, no cloud storage, no telemetry. Console sync is optional.</p>
       <nav class="footer-links" aria-label="Project links">

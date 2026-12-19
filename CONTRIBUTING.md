@@ -87,6 +87,9 @@ one.
 | Path | Purpose |
 | ---- | ------- |
 | `server.mjs` | SQLite reader, classification, free/Go/all aggregation, `study` insights, Console sync, HTTP API |
+| `cli.mjs` | CLI: `report`, `monthly`, `daily`, `models`, `mcp`; HTML report output |
+| `lib/usage.mjs` | Report engine: period resolution, row filtering, fork dedupe, shares, highlights, text/HTML rendering |
+| `lib/mcp.mjs` | Dependency-free stdio MCP server exposing the usage tools |
 | `public/index.html` | V2 shell, view markup, CSS, and client render functions |
 | `public/v2.js` | Sidebar views, command palette, theme, overview charts, Live SSE stream, alert UI, Insights, peak schedule |
 | `public/live-rules.js` | Pure alert evaluation and peak schedule/countdown helpers (no DOM/storage/timers), shared with tests |
@@ -98,6 +101,8 @@ one.
 | `test/smoke.test.mjs` | End-to-end API/UI smoke test |
 | `test/insights.test.mjs` | Unit tests for the pure insights module |
 | `test/sanitize.test.mjs` | Unit tests for the display sanitizer |
+| `test/report.test.mjs` | Unit tests for the report engine (shares, fork dedupe, HTML) |
+| `test/mcp.test.mjs` | MCP protocol tests and CLI command tests |
 | `test/syntax.test.mjs` | Offline syntax checks |
 | `.github/workflows/ci.yml` | CI on pushes and pull requests |
 

@@ -70,6 +70,108 @@ or double-click `start.cmd`.
 Add `--open` to open the browser, `--open-compact` to open the widget.
 Set `PORT` to use a different port.
 
+## Terminal reports, HTML report, and MCP server
+
+The same local data is available without the dashboard: from the command line
+(`cli.mjs`) and to any agent through a stdio MCP server (`cli.mjs mcp`). Both
+read the database read-only, need no dependencies, and never read prompt text.
+
+```bash
+# Monthly report: tokens, token/cost shares by model, composition, highlights
+node cli.mjs report
+
+# Any month, or the last N calendar months
+node cli.mjs report --month 2026-11
+node cli.mjs report --last 3 --top 8
+
+# Machine-readable JSON
+node cli.mjs report --json
+
+# Self-contained HTML report (opens on the Desktop by default)
+node cli.mjs report --html
+node cli.mjs report --month 2026-12 --html report-dec.html --open
+
+# Other views
+node cli.mjs monthly              # one row per calendar month
+node cli.mjs monthly --last 6
+node cli.mjs daily --month 2026-12
+node cli.mjs models --month 2026-12 --top 8
+```
+
+| Command | Output |
+| --- | --- |
+| `report` (default) | Total tokens, cache-read and generated-output shares, recorded cost, top N models by tokens with **share of tokens** and **share of cost** bars, token composition, highlights, and (with `--html`) a designed report |
+| `monthly` | Tokens, cache-read share, generated share, recorded cost, model count, and requests per UTC month |
+| `daily` | Requests, tokens, and recorded cost per UTC day in the period |
+| `models` | Same report as `report` (models ranked by tokens) |
+| `mcp` | Start the stdio MCP server |
+
+Options: `--month YYYY-MM`, `--last N`, `--top N`, `--json`, `--html [file]`,
+`--open`, `--db <file>`, `--config <file>`, `--help`, `--version`. `npm run
+report|monthly|daily|models|mcp` are shortcuts; `npx oc-usage report` works
+from a checkout with `npm link`.
+
+**How the numbers are computed.** Every successful assistant row in the period
+is counted (`input + output + reasoning + cache read + cache write`), plus
+completed compactions that carry a model. Failed calls are excluded. Fork
+sessions do not double-count their parent's copied rows. Model ids are grouped
+case-insensitively (`deepseek-v4.1-flash` and `DeepSeek-V4.1-Flash` are one
+model) and providers are listed separately. Recorded cost is OpenCode's own
+reported cost — free, Go, and subscription-covered models can be `$0`; it is
+not an invoice.
+
+**List-price estimate.** If `tracker.config.json` has `prices` entries (USD per
+1M tokens for input / output / cacheRead / cacheWrite), the report also shows a
+`listCostUsd` estimate for the models that have a price and states how many
+requests it covers. Nothing is estimated for unpriced models.
+
+**HTML report.** `--html` writes one self-contained file: no scripts, no
+external fonts or requests, light and dark themes via
+`prefers-color-scheme`, print styles, responsive down to 390px, accessible
+labels on the bars and charts. It shows the share cards (tokens vs cost on one
+scale), a composition bar, highlights, a daily chart, every model, providers,
+and the details table.
+
+### MCP server
+
+```bash
+node cli.mjs mcp
+```
+
+Speaks MCP over stdio (newline-delimited JSON-RPC 2.0, protocol `2025-11-25`
+and earlier). No SDK dependency. Register it in `opencode.jsonc`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "opencode-usage": {
+        "type": "local",
+        "command": ["node", "D:/path/to/opencode-usage-tracker/cli.mjs", "mcp"]
+      }
+    }
+  }
+}
+```
+
+Tools (all read-only except the HTML writer, all return `structuredContent`
+plus a text copy):
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `usage_report` | `month`, `last`, `top` | Full report: totals, shares, models, providers, days, sessions, highlights |
+| `usage_models` | `month`, `last`, `top` | Models ranked by tokens with token share and cost share |
+| `usage_monthly` | `last` | Per-month totals across every month in the database |
+| `usage_daily` | `month`, `last` | Per-UTC-day requests, tokens, cost |
+| `usage_sessions` | `month`, `last`, `top` | Top sessions by tokens with models used (no titles) |
+| `usage_report_html` | `month`, `last`, `top`, `path` | Writes the standalone HTML report and returns its path |
+
+Pass `month` as `YYYY-MM` or `last` as a number of months. The database path
+comes from the server environment (`OPENCODE_DB`), defaulting to
+`~/.local/share/opencode/opencode.db`. A missing database or an invalid month
+comes back as an `isError` tool result with an actionable hint, never a crash.
+
 ### Interface
 
 The dashboard is a small app shell rather than one long page:
@@ -1049,7 +1151,11 @@ noise rule, reuse, turn gaps and switches, attribution, prompt-size stats,
 recent turns, git command parsing including compound commands, protected-branch
 targeting and current-branch protection, `.git/HEAD` parsing, and no command
 text in the result), and `public/sanitize.js` (escape/control/bidi stripping,
-surrogate-safe truncation). All scripts and the inline page scripts are
+surrogate-safe truncation). The report engine (`lib/usage.mjs`) is tested
+against temporary SQLite databases for period resolution, row filtering,
+fork deduplication, shares, list-price estimates, highlights, and HTML output;
+`lib/mcp.mjs` and `cli.mjs` are tested for the MCP protocol, every tool, error
+hints, and CLI commands. All scripts and the inline page scripts are
 syntax-checked independently.
 
 CI (`.github/workflows/ci.yml`) runs the same tests on every push to `main` and
@@ -1060,6 +1166,9 @@ every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```
 opencode-usage-tracker/
 ├── server.mjs              # read-only SQLite reader + HTTP server + Console sync
+├── cli.mjs                 # terminal reports, HTML report, MCP server entrypoint
+├── lib/usage.mjs           # report engine shared by the CLI and MCP server
+├── lib/mcp.mjs             # dependency-free stdio MCP server (usage tools)
 ├── public/index.html       # dashboard shell + views
 ├── public/v2.js            # sidebar, palette, theme, overview, Live, Insights, peak schedule
 ├── public/live-rules.js    # pure alert rules + peak schedule/countdown helpers
@@ -1067,7 +1176,7 @@ opencode-usage-tracker/
 ├── public/sanitize.js      # display-only sanitizer for DB labels
 ├── public/palette.js       # stable per-provider colors
 ├── public/compact.html     # widget
-├── test/                   # smoke, alert-rule, insights, sanitize, and syntax tests
+├── test/                   # smoke, alert-rule, insights, sanitize, report, mcp, and syntax tests
 ├── test-support/           # synthetic SQLite fixture
 ├── .github/workflows/ci.yml
 ├── CONTRIBUTING.md

@@ -9,6 +9,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 for (const file of [
   "server.mjs",
+  "cli.mjs",
+  "lib/usage.mjs",
+  "lib/mcp.mjs",
   "public/v2.js",
   "public/live-rules.js",
   "public/insights.js",
